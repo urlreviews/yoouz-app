@@ -1364,7 +1364,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
   const isClaimed = Boolean(
     isYoouzBusiness ||
     isClaimedLocally ||
-    (place.isClaimed && (isYoouzBusiness || (place.claimedByEmail && place.claimedByEmail !== "info@yoouz.com")))
+    (place.isClaimed && (isYoouzBusiness || !place.claimedByEmail || place.claimedByEmail !== "info@yoouz.com"))
   );
 
   const isUserOwner = Boolean(

@@ -4,6 +4,7 @@ import { NavSection, Place, VideoReview, ReviewComment, UserProfile, VideoAuthor
 import { CopoNotificationSettingsModal } from './CopoNotificationSettingsModal';
 import { CopoTestEmbedView } from "./CopoTestEmbedView";
 import { getDisplayViews, getPlaceSlug, getSafeAvatarUrl, resolveSafeAuthor, extractCleanDomain } from '../utils/placeUtils';
+import { toSafeHttpUrl } from '../utils/urlSafety';
 import { generateGoogleLetterAvatarSvg } from '../lib/avatar';
 import { CopoBusinessAuthLanding } from './CopoBusinessAuthLanding';
 import { CopoMessagesView } from './CopoMessagesView';
@@ -5067,7 +5068,7 @@ ${jsonLd}
                       />
                       {(profileWebsite || (currentPlace as any).website) && (
                         <a
-                          href={profileWebsite || (currentPlace as any).website}
+                          href={toSafeHttpUrl(profileWebsite || (currentPlace as any).website)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="absolute right-3 p-1.5 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"

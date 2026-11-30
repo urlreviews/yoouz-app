@@ -14,7 +14,7 @@ import express from "express";
 import opentype from "opentype.js";
 import crypto from "crypto";
 import zlib from "zlib";
-import { execSync, spawn } from "child_process";
+import { execFileSync, spawn } from "child_process";
 import * as cheerio from 'cheerio';
 import path from "path";
 import fs from "fs";
@@ -5795,6 +5795,7 @@ function isQuotaError(err: any): boolean {
 async function startServer() {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", 1);
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const isProd = process.env.NODE_ENV === "production";
 
@@ -6548,6 +6549,143 @@ async function startServer() {
     }
   };
 
+  const USER_SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+  const issueUserSessionToken = (userId: string, email = ""): string => {
+    const payload = Buffer.from(
+      JSON.stringify({
+        role: "user",
+        uid: String(userId || "").trim(),
+        email: String(email || "").trim().toLowerCase(),
+        iat: Date.now(),
+        exp: Date.now() + USER_SESSION_TTL_MS
+      }),
+      "utf8"
+    ).toString("base64url");
+    const sig = crypto.createHmac("sha256", ADMIN_SESSION_SECRET).update(`usr:${payload}`).digest("base64url");
+    return `${payload}.${sig}`;
+  };
+
+  const verifyUserSessionToken = (rawToken: string): { uid: string; email: string; role: string } | null => {
+    if (!rawToken || typeof rawToken !== "string") return null;
+    const parts = rawToken.split(".");
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    const expectedSig = crypto.createHmac("sha256", ADMIN_SESSION_SECRET).update(`usr:${payload}`).digest("base64url");
+    if (!safeCompareStrings(sig, expectedSig)) return null;
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+      if (decoded?.role === "user" && decoded?.uid && typeof decoded?.exp === "number" && decoded.exp > Date.now()) {
+        return { uid: String(decoded.uid), email: String(decoded.email || "").toLowerCase(), role: "user" };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  const setUserSessionCookies = (req: express.Request, res: express.Response, userId: string, email = "") => {
+    const cleanUid = String(userId || "").trim();
+    if (!cleanUid) return;
+    const isHttps = Boolean(req.secure || String(req.headers["x-forwarded-proto"] || "").toLowerCase().includes("https"));
+    const baseOpts: any = {
+      httpOnly: true,
+      maxAge: USER_SESSION_TTL_MS,
+      path: "/",
+      sameSite: isHttps ? "none" : "lax",
+      secure: isHttps
+    };
+    if (isHttps) baseOpts.partitioned = true;
+    res.cookie("yoouz_anon_uid", cleanUid, baseOpts);
+    res.cookie("yoouz_session", issueUserSessionToken(cleanUid, email), baseOpts);
+  };
+
+  const isAdminRequest = (req: express.Request): boolean => {
+    const authHeader = String(req.headers.authorization || "");
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    return verifyAdminBearerToken(token);
+  };
+
+  const extractVerifiedUserFromRequest = (req: express.Request): { isAdmin: boolean; uid: string; email: string; role: string } | null => {
+    const authHeader = String(req.headers.authorization || "");
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    if (bearer) {
+      if (verifyAdminBearerToken(bearer)) {
+        return { isAdmin: true, uid: "admin", email: "info@yoouz.com", role: "admin" };
+      }
+      const verifiedBearerUser = verifyUserSessionToken(bearer);
+      if (verifiedBearerUser) {
+        return { isAdmin: false, ...verifiedBearerUser };
+      }
+    }
+    const rawCookie = String(req.headers.cookie || "");
+    if (rawCookie) {
+      for (const pair of rawCookie.split(";")) {
+        const idx = pair.indexOf("=");
+        if (idx === -1) continue;
+        const key = pair.slice(0, idx).trim();
+        if (key === "yoouz_session") {
+          const val = decodeURIComponent(pair.slice(idx + 1).trim());
+          const verifiedCookieUser = verifyUserSessionToken(val);
+          if (verifiedCookieUser) {
+            return { isAdmin: false, ...verifiedCookieUser };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const sanitizePublicUserRecord = (rec: any, requester: { isAdmin: boolean; uid: string; email: string } | null) => {
+    if (!rec || typeof rec !== "object") return rec;
+    const isOwner = Boolean(
+      requester &&
+      (requester.isAdmin ||
+        (requester.uid && (String(rec.id || "") === requester.uid || String(rec.uid || "") === requester.uid)) ||
+        (requester.email && String(rec.email || "").toLowerCase() === requester.email))
+    );
+    const cleaned: any = { ...rec };
+    delete cleaned.password;
+    delete cleaned.passwordHash;
+    delete cleaned.secret;
+    if (!isOwner) {
+      delete cleaned.email;
+      delete cleaned.token;
+      delete cleaned.passkeys;
+      delete cleaned.passkeyCredentialId;
+      delete cleaned.passkeyPublicKey;
+    }
+    return cleaned;
+  };
+
+  const sanitizePublicPlaceRecord = (rec: any, requester: { isAdmin: boolean; uid: string; email: string } | null) => {
+    if (!rec || typeof rec !== "object") return rec;
+    if (requester?.isAdmin) return rec;
+    const cleaned: any = { ...rec };
+    const idLower = String(cleaned.id || cleaned.brandDomain || "").toLowerCase().trim();
+    const isYoouz = idLower === "yoouz.com" || idLower === "yoouz-com" || String(cleaned.name || "").toLowerCase() === "yoouz";
+    const hasPersonalClaim = Boolean(
+      cleaned.isClaimed &&
+      (isYoouz ||
+        (cleaned.claimedByEmail && String(cleaned.claimedByEmail).toLowerCase() !== "info@yoouz.com") ||
+        (cleaned.ownerId && String(cleaned.ownerId).toLowerCase() !== "info@yoouz.com"))
+    );
+    if (hasPersonalClaim) {
+      cleaned.isClaimed = true;
+    }
+    const requesterEmail = String(requester?.email || "").toLowerCase();
+    const claimedEmailLower = String(cleaned.claimedByEmail || "").toLowerCase();
+    const isOwner = Boolean(requesterEmail && claimedEmailLower && requesterEmail === claimedEmailLower);
+    if (!isOwner && !isYoouz) {
+      delete cleaned.claimedByEmail;
+      delete cleaned.ownerEmail;
+      delete cleaned.staffEmails;
+      if (typeof cleaned.ownerId === "string" && cleaned.ownerId.includes("@")) {
+        delete cleaned.ownerId;
+      }
+    }
+    return cleaned;
+  };
+
   app.get("/api/admin/auth/status", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const envPass = String(process.env.ADMIN_PASSCODE || "").trim();
@@ -6664,8 +6802,28 @@ async function startServer() {
     "agencies",
     "passkeys",
     "businessClaims",
+    "broadcasts"
+  ]);
+
+  const ADMIN_ONLY_NOSQL_COLLECTIONS = new Set([
+    "contact_requests",
+    "reports",
+    "passkeys",
+    "businessClaims",
+    "broadcasts"
+  ]);
+
+  const ADMIN_ONLY_DELETE_NOSQL_COLLECTIONS = new Set([
+    "users",
+    "places",
+    "business_profiles",
+    "businessClaims",
+    "contact_requests",
+    "reports",
+    "agencies",
     "broadcasts",
-    "nosql_items"
+    "passkeys",
+    "chats"
   ]);
 
   const isValidNoSqlCollection = (col: string): boolean =>
@@ -6685,6 +6843,16 @@ async function startServer() {
     if (!req.url.startsWith("/src/") && !req.url.startsWith("/api/system/report-error")) {
       console.log("🔥 [Server] Incoming request:", req.method, req.url);
     }
+
+    // Enforce sandbox CSP & nosniff on every image/svg+xml response server-wide to prevent SVG script execution
+    const origSetHeader = res.setHeader.bind(res);
+    (res as any).setHeader = (name: string, value: any) => {
+      if (String(name).toLowerCase() === "content-type" && String(value).toLowerCase().includes("image/svg+xml")) {
+        origSetHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+        origSetHeader("X-Content-Type-Options", "nosniff");
+      }
+      return origSetHeader(name, value);
+    };
     
     // Prevent aggressive mobile browser caching for mutable API responses, but never set no-store/Expires:0 on OG image, touch-icon, oEmbed, or AI knowledge endpoints
     if (req.path.startsWith('/api/') && !req.path.startsWith('/api/og') && !req.path.startsWith('/api/touch-icon') && !req.path.startsWith('/api/oembed') && !req.path.startsWith('/api/ai/') && !req.path.startsWith('/api/aeo')) {
@@ -8620,12 +8788,22 @@ async function purgeBunnyAsset(urlOrPath: string): Promise<boolean> {
   } catch (e) {}
 
   cleanPath = cleanPath.replace(/^\/+/, '');
+  if (!cleanPath || cleanPath.includes('..') || cleanPath.includes('\\') || cleanPath.includes('\0')) {
+    return false;
+  }
 
-  // Local filesystem unlink
+  const ALLOWED_PURGE_MEDIA_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif', '.svg', '.mp4', '.webm', '.mov']);
+  const fileExt = path.extname(cleanPath).toLowerCase();
+  if (!ALLOWED_PURGE_MEDIA_EXTS.has(fileExt)) {
+    return false;
+  }
+
+  // Local filesystem unlink (strictly confined to globalUploadsDir + media extensions only)
   try {
     const strippedPath = cleanPath.replace(/^uploads\//, '');
-    const localFile = path.join(globalUploadsDir, strippedPath);
-    if (fs.existsSync(localFile)) {
+    const uploadsRoot = path.resolve(globalUploadsDir);
+    const localFile = path.resolve(uploadsRoot, strippedPath);
+    if (localFile.startsWith(uploadsRoot + path.sep) && fs.existsSync(localFile) && fs.statSync(localFile).isFile()) {
       try { fs.unlinkSync(localFile); } catch (e) {}
     }
   } catch (e) {}
@@ -8634,6 +8812,7 @@ async function purgeBunnyAsset(urlOrPath: string): Promise<boolean> {
   if (bunnyAccessKey && bunnyStorageZone) {
     try {
       const subPath = cleanPath.replace(/^uploads\//, '');
+      if (!subPath || subPath.includes('..') || subPath.startsWith('/')) return false;
       const bunnyUrl = `https://${hostname}/${bunnyStorageZone}/${subPath}`;
       const res = await fetch(bunnyUrl, {
         method: 'DELETE',
@@ -11369,8 +11548,21 @@ app.get('/api/nosql/:collection', async (req, res) => {
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
     const colName = req.params.collection;
+    if (!isValidNoSqlCollection(colName)) {
+      return res.status(400).json({ error: "Invalid collection" });
+    }
+    const requester = extractVerifiedUserFromRequest(req);
+    if (ADMIN_ONLY_NOSQL_COLLECTIONS.has(colName) && !requester?.isAdmin) {
+      return res.status(401).json({ error: "Admin authentication required." });
+    }
     const reqUser = String(req.query.user || req.query.email || req.query.userId || '').trim().toLowerCase();
     const items = await getNoSqlCollectionItems(colName, reqUser);
+    if (colName === 'users') {
+      return res.json(items.map((u: any) => sanitizePublicUserRecord(u, requester)));
+    }
+    if (colName === 'places') {
+      return res.json(items.map((p: any) => sanitizePublicPlaceRecord(p, requester)));
+    }
     res.json(items);
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -11385,6 +11577,10 @@ app.get('/api/nosql/:collection/:id', async (req, res) => {
     const { collection: colName, id } = req.params;
     if (!isValidNoSqlCollection(colName) || !isValidNoSqlId(id)) {
       return res.status(400).json({ error: "Invalid collection or document ID" });
+    }
+    const requester = extractVerifiedUserFromRequest(req);
+    if (ADMIN_ONLY_NOSQL_COLLECTIONS.has(colName) && !requester?.isAdmin) {
+      return res.status(401).json({ error: "Admin authentication required." });
     }
 
     if ((colName === 'videoReviews' || colName === 'videos' || colName === 'video_reviews') && isDeletedReviewServer(id)) {
@@ -11403,10 +11599,10 @@ app.get('/api/nosql/:collection/:id', async (req, res) => {
     if (colName === 'users') {
       const resolved = await resolveUserProfileFromAnySource(id);
       if (resolved && !isDeletedUserServer(resolved)) {
-        return res.json({
+        return res.json(sanitizePublicUserRecord({
           ...resolved,
           isNewUser: false
-        });
+        }, requester));
       }
       return res.status(404).json({ error: "User not found" });
     }
@@ -11550,17 +11746,17 @@ app.get('/api/nosql/:collection/:id', async (req, res) => {
               avatarUrl: parsedData.avatarUrl || parsedData.logoUrl || row.logoUrl || existingInList?.logoUrl || "",
               ...(mergedBanner ? { bannerUrl: mergedBanner, ogImage: mergedBanner, photos: Array.from(new Set([mergedBanner, ...(Array.isArray(parsedData.photos) ? parsedData.photos : [])])).filter(p => !isBadBanner(p)) } : {})
             };
-            return res.json(normalizePlaceRecord(mergedRec));
+            return res.json(sanitizePublicPlaceRecord(normalizePlaceRecord(mergedRec), requester));
           }
         } catch (dbFirstErr) {}
       }
 
       if (existingInList && !isDeletedPlaceServer(existingInList)) {
-        return res.json(normalizePlaceRecord({ ...existingInList }));
+        return res.json(sanitizePublicPlaceRecord(normalizePlaceRecord({ ...existingInList }), requester));
       }
       const resolved = await resolvePlaceFromAnySource(id);
       if (resolved && !isDeletedPlaceServer(resolved)) {
-        return res.json(normalizePlaceRecord(resolved));
+        return res.json(sanitizePublicPlaceRecord(normalizePlaceRecord(resolved), requester));
       }
       return res.status(404).json({ error: "Place not found" });
     }
@@ -11852,6 +12048,9 @@ const handleSaveNoSqlDoc = async (req: any, res: any) => {
     const { collection: colName, id } = req.params;
     if (!isValidNoSqlCollection(colName) || !isValidNoSqlId(id)) {
       return res.status(400).json({ error: "Invalid collection or document ID" });
+    }
+    if (ADMIN_ONLY_NOSQL_COLLECTIONS.has(colName) && !isAdminRequest(req)) {
+      return res.status(401).json({ error: "Admin authentication required." });
     }
     let data = req.body?.data;
     let merge = req.body?.merge;
@@ -12834,8 +13033,23 @@ app.post('/api/admin/users/delete', express.json(), async (req, res) => {
 
 app.post('/api/user/delete-account', express.json(), async (req, res) => {
   try {
+    const caller = extractVerifiedUserFromRequest(req);
+    if (!caller) {
+      return res.status(401).json({ error: "Authentication required to delete an account." });
+    }
     const { id, uid, email, name, handle } = req.body || {};
-    const result = await purgeUserFromAllStores(id || uid, email, name, handle);
+    const targetId = String(id || uid || caller.uid || "").trim();
+    const targetEmail = String(email || caller.email || "").trim().toLowerCase();
+    if (!caller.isAdmin) {
+      const ownsById = Boolean(caller.uid && targetId && (caller.uid === targetId || `usr_${caller.email.replace(/[^a-zA-Z0-9]/g, '_')}` === targetId));
+      const ownsByEmail = Boolean(caller.email && targetEmail && caller.email === targetEmail);
+      if (!ownsById && !ownsByEmail) {
+        return res.status(403).json({ error: "You can only delete your own account." });
+      }
+    }
+    const result = await purgeUserFromAllStores(targetId, targetEmail, name, handle);
+    res.clearCookie("yoouz_session", { path: "/" });
+    res.clearCookie("yoouz_anon_uid", { path: "/" });
     res.json({ success: true, message: "Account permanently deleted and purged from all records.", ...result });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -12844,8 +13058,21 @@ app.post('/api/user/delete-account', express.json(), async (req, res) => {
 
 app.post('/api/user/deactivate-account', express.json(), async (req, res) => {
   try {
+    const caller = extractVerifiedUserFromRequest(req);
+    if (!caller) {
+      return res.status(401).json({ error: "Authentication required to deactivate an account." });
+    }
     const { id, uid, email, name, handle } = req.body || {};
-    const identifiers = [id, uid, email, name, handle].filter(Boolean);
+    const targetId = String(id || uid || caller.uid || "").trim();
+    const targetEmail = String(email || caller.email || "").trim().toLowerCase();
+    if (!caller.isAdmin) {
+      const ownsById = Boolean(caller.uid && targetId && caller.uid === targetId);
+      const ownsByEmail = Boolean(caller.email && targetEmail && caller.email === targetEmail);
+      if (!ownsById && !ownsByEmail) {
+        return res.status(403).json({ error: "You can only deactivate your own account." });
+      }
+    }
+    const identifiers = [targetId, uid, targetEmail, name, handle].filter(Boolean);
     recordDeactivatedUserIds(identifiers);
 
     // Update user document if it exists in local store
@@ -13073,37 +13300,23 @@ app.get('/api/users/deactivated-list', (_req, res) => {
 
 app.delete('/api/account', express.json(), async (req: any, res: any) => {
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Unauthorized: Missing token' });
-    }
-    const token = authHeader.split('Bearer ')[1];
-    let activeUser: any = null;
-    try {
-      const parts = token.split('.');
-      if (parts.length === 3) {
-        const base64Url = parts[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        activeUser = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'));
-      } else {
-        activeUser = { uid: token, email: `${token}@user.com` };
-      }
-    } catch (e) {
-      return res.status(401).json({ error: "Unauthorized: Invalid token format" });
+    const caller = extractVerifiedUserFromRequest(req);
+    if (!caller || !caller.uid) {
+      return res.status(401).json({ error: 'Unauthorized: Valid session required' });
     }
 
-    if (!activeUser || (!activeUser.uid && !activeUser.id)) {
-      return res.status(401).json({ error: "Unauthorized: Invalid session" });
-    }
+    const userId = caller.isAdmin ? String(req.body?.uid || req.body?.id || caller.uid) : caller.uid;
+    const email = caller.isAdmin ? String(req.body?.email || '') : (caller.email || '');
+    const name = String(req.body?.name || '');
+    const handle = String(req.body?.handle || '');
 
-    const userId = activeUser.uid || activeUser.id;
-    const email = activeUser.email || '';
-    const name = activeUser.name || '';
-    const handle = activeUser.handle || '';
-
-    console.log(`[Account Deletion] Initiating complete deletion routine for user ${userId} (${email})`);
+    console.log(`[Account Deletion] Initiating complete deletion routine for user ${userId}`);
 
     const result = await purgeUserFromAllStores(userId, email, name, handle);
+    if (!caller.isAdmin) {
+      res.clearCookie("yoouz_session", { path: "/" });
+      res.clearCookie("yoouz_anon_uid", { path: "/" });
+    }
 
     try {
       feedCache.lastFetched = 0;
@@ -13241,12 +13454,27 @@ app.delete('/api/nosql/:collection/:id', async (req, res) => {
       return res.status(400).json({ error: "Invalid collection or document ID" });
     }
 
-    if (colName === 'videoReviews' || colName === 'videos') {
-      await purgeVideoFromAllStores(id);
-      return res.json({ success: true, id, message: "Video permanently purged live." });
+    const caller = extractVerifiedUserFromRequest(req);
+    if (ADMIN_ONLY_DELETE_NOSQL_COLLECTIONS.has(colName)) {
+      if (!caller?.isAdmin) {
+        return res.status(401).json({ error: "Admin authentication required to delete from this collection." });
+      }
+    } else if (!caller) {
+      return res.status(401).json({ error: "Authentication required to delete this record." });
     }
 
     if (colName === 'videoReviews' || colName === 'videos' || colName === 'video_reviews') {
+      if (!caller.isAdmin) {
+        const existingVid = readReviewsIndex().find((v: any) => String(v?.id || '') === String(id));
+        if (existingVid) {
+          const ownerIds = [existingVid.userId, existingVid.authorId, existingVid.author?.id, existingVid.author?.uid].filter(Boolean).map(String);
+          const ownerEmails = [existingVid.userEmail, existingVid.authorEmail, existingVid.author?.email].filter(Boolean).map((s: any) => String(s).toLowerCase());
+          const ownsVideo = (caller.uid && ownerIds.includes(caller.uid)) || (caller.email && ownerEmails.includes(caller.email));
+          if (!ownsVideo) {
+            return res.status(403).json({ error: "You can only delete your own reviews." });
+          }
+        }
+      }
       const purgeResult = await purgeVideoFromAllStores(id);
       return res.json({ success: true, id, message: "Video review permanently purged live across all stores.", ...purgeResult });
     }
@@ -13322,8 +13550,11 @@ app.delete('/api/nosql/:collection/:id', async (req, res) => {
             } catch {}
           }
         } catch {}
-        // Trigger sync-comments-cache asynchronously
-        fetch("http://localhost:3000/api/system/sync-comments-cache", { method: "POST" }).catch(console.error);
+        // Trigger sync-comments-cache asynchronously using internal admin token
+        fetch(`http://127.0.0.1:${PORT}/api/system/sync-comments-cache`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${issueAdminBearerToken()}` }
+        }).catch(console.error);
       }
     }
 
@@ -19212,11 +19443,15 @@ ${imageEntries.join('\n')}
     next();
   });
 
-  // Serve persistent user uploaded static files with CORS & immutable image caching
+  // Serve persistent user uploaded static files with CORS, immutable image caching, and strict sandbox headers on active content
   app.use("/uploads", express.static(serverUploadsDir, {
     setHeaders: (res, filePath) => {
       res.setHeader("Access-Control-Allow-Origin", "*");
       res.setHeader("Accept-Ranges", "bytes");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      if (/\.(svg|html?|xhtml|xml|js|mjs)$/i.test(filePath)) {
+        res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+      }
       if (/\.(jpe?g|png|webp|avif|gif|svg|ico)$/i.test(filePath)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
@@ -19238,8 +19473,27 @@ ${imageEntries.join('\n')}
     const uploadStartTime = Date.now();
     console.log("🔥 [Server] Processing upload...");
     try {
+      const sanitizeSafeUploadName = (rawName: string, fallbackExt: string): string => {
+        const baseOnly = path.basename(String(rawName || "")).replace(/[^a-zA-Z0-9._-]/g, "_");
+        const stripped = baseOnly.replace(/^\.+/, "");
+        if (!stripped || stripped.length < 3) {
+          return `rev-${Date.now()}-${Math.random().toString(36).substring(2, 8)}${fallbackExt}`;
+        }
+        const allowedExt = /\.(mp4|webm|mov)$/i.test(stripped) ? path.extname(stripped).toLowerCase() : fallbackExt;
+        const stem = stripped.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 96) || `rev-${Date.now()}`;
+        return `${stem}${allowedExt}`;
+      };
+      const uploadsRoot = path.resolve(serverUploadsDir);
+      const resolveInUploads = (name: string): string => {
+        const resolved = path.resolve(uploadsRoot, name);
+        if (!resolved.startsWith(uploadsRoot + path.sep)) {
+          throw new Error("Invalid upload path");
+        }
+        return resolved;
+      };
+
       let filePath = req.file?.path;
-      let cleanFileName = req.file?.filename || req.body.fileName;
+      let cleanFileName = req.file?.filename ? sanitizeSafeUploadName(req.file.filename, ".mp4") : "";
       let mimeType = req.file?.mimetype || req.body.mimeType || "video/mp4";
 
       // If sent as base64 JSON payload
@@ -19250,10 +19504,9 @@ ${imageEntries.join('\n')}
         if (mimeType.includes("webm")) ext = ".webm";
         else if (mimeType.includes("quicktime") || mimeType.includes("mov")) ext = ".mov";
 
-        let id = fileName || `rev-${Date.now()}-${Math.random().toString(36).substring(7)}`;
-        if (!id.includes(".")) id = `${id}${ext}`;
-        cleanFileName = path.basename(id);
-        filePath = path.join(serverUploadsDir, cleanFileName);
+        const rawId = fileName || `rev-${Date.now()}-${Math.random().toString(36).substring(7)}`;
+        cleanFileName = sanitizeSafeUploadName(rawId, ext);
+        filePath = resolveInUploads(cleanFileName);
 
         const base64Data = videoData.includes("base64,") ? videoData.split("base64,")[1] : videoData;
         const buffer = Buffer.from(base64Data, "base64");
@@ -19263,21 +19516,26 @@ ${imageEntries.join('\n')}
       if (!filePath || !fs.existsSync(filePath)) {
         return res.status(400).json({ error: "No video file provided" });
       }
+      const resolvedInputPath = path.resolve(filePath);
+      if (!resolvedInputPath.startsWith(uploadsRoot + path.sep)) {
+        return res.status(400).json({ error: "Invalid video upload path" });
+      }
+      filePath = resolvedInputPath;
 
       if (!cleanFileName) {
-        cleanFileName = path.basename(filePath);
+        cleanFileName = sanitizeSafeUploadName(path.basename(filePath), ".mp4");
       }
 
-      const base = cleanFileName.replace(/\.[^.]+$/, "");
+      const base = cleanFileName.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_") || `rev-${Date.now()}`;
       const mp4FileName = `${base}.mp4`;
-      const mp4FilePath = path.join(serverUploadsDir, mp4FileName);
-      const tempTranscodePath = path.join(serverUploadsDir, `temp_enc_${Date.now()}_${base}.mp4`);
+      const mp4FilePath = resolveInUploads(mp4FileName);
+      const tempTranscodePath = resolveInUploads(`temp_enc_${Date.now()}_${base}.mp4`);
       let finalVideoPath = filePath;
       if (fs.existsSync(filePath)) {
         let isTranscoded = false;
         try {
           // Remux browser WebM/MOV recording into standard MP4 with faststart headers (preserves 100% video duration)
-          execSync(`ffmpeg -i "${filePath}" -c copy -movflags +faststart "${tempTranscodePath}" -y`, { timeout: 12000, stdio: 'ignore' });
+          execFileSync("ffmpeg", ["-i", filePath, "-c", "copy", "-movflags", "+faststart", tempTranscodePath, "-y"], { timeout: 12000, stdio: "ignore" });
           if (fs.existsSync(tempTranscodePath) && fs.statSync(tempTranscodePath).size > 1000) {
             fs.renameSync(tempTranscodePath, mp4FilePath);
             finalVideoPath = mp4FilePath;
@@ -19289,7 +19547,7 @@ ${imageEntries.join('\n')}
 
         if (!isTranscoded) {
           try {
-            execSync(`ffmpeg -i "${filePath}" -c:v libx264 -preset ultrafast -c:a aac -movflags +faststart "${tempTranscodePath}" -y`, { timeout: 18000, stdio: 'ignore' });
+            execFileSync("ffmpeg", ["-i", filePath, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-movflags", "+faststart", tempTranscodePath, "-y"], { timeout: 18000, stdio: "ignore" });
             if (fs.existsSync(tempTranscodePath) && fs.statSync(tempTranscodePath).size > 1000) {
               fs.renameSync(tempTranscodePath, mp4FilePath);
               finalVideoPath = mp4FilePath;
@@ -19322,7 +19580,7 @@ ${imageEntries.join('\n')}
 
       // 2. High-speed poster thumbnail extraction or conversion to crisp JPEG
       const thumbFileName = `${base}.jpg`;
-      const thumbFilePath = path.join(serverUploadsDir, thumbFileName);
+      const thumbFilePath = resolveInUploads(thumbFileName);
       let hasThumb = false;
       try {
         if (req.body && req.body.thumbnailData && typeof req.body.thumbnailData === "string" && req.body.thumbnailData.startsWith("data:image")) {
@@ -19331,7 +19589,7 @@ ${imageEntries.join('\n')}
           hasThumb = true;
         } else {
           try {
-            execSync(`ffmpeg -ss 00:00:00.500 -i "${finalVideoPath}" -vframes 1 -q:v 2 "${thumbFilePath}" -y`, { timeout: 5000, stdio: 'ignore' });
+            execFileSync("ffmpeg", ["-ss", "00:00:00.500", "-i", finalVideoPath, "-vframes", "1", "-q:v", "2", thumbFilePath, "-y"], { timeout: 5000, stdio: "ignore" });
             hasThumb = true;
           } catch (e) {}
         }
@@ -23392,13 +23650,28 @@ ${imageEntries.join('\n')}
 
       const uploadedUrls: string[] = [];
 
-      // 1. Check if files were uploaded via multipart/form-data
+      const ALLOWED_RASTER_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]);
+      const ALLOWED_RASTER_MIME_EXT: Record<string, string> = {
+        "image/jpeg": ".jpg",
+        "image/jpg": ".jpg",
+        "image/png": ".png",
+        "image/webp": ".webp",
+        "image/gif": ".gif",
+        "image/avif": ".avif"
+      };
+      const attachmentsRoot = path.resolve(attachmentsDir);
+
+      // 1. Check if files were uploaded via multipart/form-data (raster images only)
       const files = (req as any).files as Express.Multer.File[] | undefined;
       if (Array.isArray(files) && files.length > 0) {
         for (const file of files) {
-          const ext = path.extname(file.originalname) || ".jpg";
-          const newName = `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${ext}`;
-          const destPath = path.join(attachmentsDir, newName);
+          const rawExt = path.extname(file.originalname || "").toLowerCase();
+          const mimeExt = ALLOWED_RASTER_MIME_EXT[String(file.mimetype || "").toLowerCase()];
+          const safeExt = mimeExt || (ALLOWED_RASTER_EXTS.has(rawExt) ? rawExt : "");
+          if (!safeExt) continue;
+          const newName = `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${safeExt}`;
+          const destPath = path.resolve(attachmentsRoot, newName);
+          if (!destPath.startsWith(attachmentsRoot + path.sep)) continue;
           try {
             fs.copyFileSync(file.path, destPath);
             uploadedUrls.push(`/uploads/comment-attachments/${newName}`);
@@ -23408,26 +23681,35 @@ ${imageEntries.join('\n')}
         }
       }
 
-      // 2. Check if payload contains base64 images
+      // 2. Check if payload contains base64 images (raster images only — blocks svg/html)
       const rawImages: string[] = Array.isArray(req.body?.images)
         ? req.body.images
         : (req.body?.image ? [req.body.image] : []);
 
       for (const rawImg of rawImages) {
         if (typeof rawImg === "string" && rawImg.startsWith("data:image/")) {
-          const match = rawImg.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+          const match = rawImg.match(/^data:image\/(jpeg|jpg|png|webp|gif|avif);base64,(.+)$/i);
           if (match) {
-            const rawExt = match[1].toLowerCase().replace("jpeg", "jpg").replace("svg+xml", "svg");
+            const rawExt = match[1].toLowerCase().replace("jpeg", "jpg");
             const ext = `.${rawExt}`;
             const base64Data = match[2];
             const buffer = Buffer.from(base64Data, "base64");
-            const newName = `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${ext}`;
-            const destPath = path.join(attachmentsDir, newName);
-            fs.writeFileSync(destPath, buffer);
-            uploadedUrls.push(`/uploads/comment-attachments/${newName}`);
+            if (buffer.length > 0 && buffer.length <= 10 * 1024 * 1024) {
+              const newName = `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}${ext}`;
+              const destPath = path.resolve(attachmentsRoot, newName);
+              if (destPath.startsWith(attachmentsRoot + path.sep)) {
+                fs.writeFileSync(destPath, buffer);
+                uploadedUrls.push(`/uploads/comment-attachments/${newName}`);
+              }
+            }
           }
-        } else if (typeof rawImg === "string" && (rawImg.startsWith("http") || rawImg.startsWith("/uploads/"))) {
-          uploadedUrls.push(rawImg);
+        } else if (typeof rawImg === "string") {
+          const trimmed = rawImg.trim();
+          if ((trimmed.startsWith("https://") || trimmed.startsWith("http://")) && isSafePublicHttpUrl(trimmed)) {
+            uploadedUrls.push(trimmed);
+          } else if (trimmed.startsWith("/uploads/") && !trimmed.includes("..") && !trimmed.includes("\\") && ALLOWED_RASTER_EXTS.has(path.extname(trimmed.split("?")[0]).toLowerCase())) {
+            uploadedUrls.push(trimmed);
+          }
         }
       }
 
@@ -26689,7 +26971,7 @@ app.post("/api/videos/save-review", async (req, res) => {
           || (KNOWN_BRAND_LOGOS[placeId] ? KNOWN_BRAND_LOGOS[placeId] : "");
 
         const { reviews: _strippedReviews, ...leanPlaceData } = pData;
-        return {
+        return sanitizePublicPlaceRecord({
           id: row.id,
           name: row.name,
           address: row.address,
@@ -26703,7 +26985,7 @@ app.post("/api/videos/save-review", async (req, res) => {
           brandDomain: row.brandDomain || pData.brandDomain || row.id,
           website: row.website || pData.website,
           photos: effectiveBanner ? Array.from(new Set([effectiveBanner, ...(pData.photos || [])])) : (pData.photos || [])
-        };
+        }, extractVerifiedUserFromRequest(req));
       });
       return res.json({ success: true, places });
     } catch (err: any) {
@@ -26772,18 +27054,39 @@ app.post("/api/videos/save-review", async (req, res) => {
         } : {})
       };
       
-      return res.json({ success: true, place: result });
+      return res.json({ success: true, place: sanitizePublicPlaceRecord(result, extractVerifiedUserFromRequest(req)) });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
     }
   });
 
   // Live video deletion endpoint for creators/users (purges from BunnyDB, Postgres, BunnyDB, files, and updates indexes immediately)
+  const canCallerDeleteVideo = (req: express.Request, videoId: string): { allowed: boolean; status: number; error?: string } => {
+    const caller = extractVerifiedUserFromRequest(req);
+    if (!caller) {
+      return { allowed: false, status: 401, error: "Authentication required to delete a video review." };
+    }
+    if (caller.isAdmin) return { allowed: true, status: 200 };
+    const existingVid = readReviewsIndex().find((v: any) => String(v?.id || "") === String(videoId));
+    if (!existingVid) return { allowed: true, status: 200 };
+    const ownerIds = [existingVid.userId, existingVid.authorId, existingVid.author?.id, existingVid.author?.uid].filter(Boolean).map(String);
+    const ownerEmails = [existingVid.userEmail, existingVid.authorEmail, existingVid.author?.email].filter(Boolean).map((s: any) => String(s).toLowerCase());
+    const ownsVideo = (caller.uid && ownerIds.includes(caller.uid)) || (caller.email && ownerEmails.includes(caller.email));
+    if (!ownsVideo) {
+      return { allowed: false, status: 403, error: "You can only delete your own video reviews." };
+    }
+    return { allowed: true, status: 200 };
+  };
+
   app.post(["/api/videos/delete", "/api/videos/:id/delete"], async (req, res) => {
     try {
       const videoId = req.params.id || req.body?.videoId || req.body?.id;
       if (!videoId) {
         return res.status(400).json({ error: "Missing videoId" });
+      }
+      const perm = canCallerDeleteVideo(req, String(videoId));
+      if (!perm.allowed) {
+        return res.status(perm.status).json({ error: perm.error });
       }
       const result = await purgeVideoFromAllStores(String(videoId));
       return res.json({ success: true, videoId: String(videoId), message: "Video permanently deleted across all stores." });
@@ -26798,6 +27101,10 @@ app.post("/api/videos/save-review", async (req, res) => {
       const videoId = req.params.id;
       if (!videoId) {
         return res.status(400).json({ error: "Missing videoId" });
+      }
+      const perm = canCallerDeleteVideo(req, String(videoId));
+      if (!perm.allowed) {
+        return res.status(perm.status).json({ error: perm.error });
       }
       const result = await purgeVideoFromAllStores(String(videoId));
       return res.json({ success: true, videoId: String(videoId), message: "Video permanently deleted across all stores." });
@@ -27504,9 +27811,14 @@ app.post("/api/videos/save-review", async (req, res) => {
         ensureWelcomeNotificationForUser(cleanEmail, userSession.name).catch(() => {});
       }
 
+      setUserSessionCookies(req, res, String(userSession.uid), cleanEmail);
+      const signedSessionToken = issueUserSessionToken(String(userSession.uid), cleanEmail);
+      userSession.token = signedSessionToken;
+
       return res.json({
         success: true,
         user: userSession,
+        sessionToken: signedSessionToken,
         message: `Welcome, ${userSession.name || fullName}!`
       });
     } catch (err: any) {
@@ -27973,13 +28285,9 @@ app.post("/api/videos/save-review", async (req, res) => {
       }
 
       if (foundUser && !foundUser.isDeactivated) {
-        res.cookie("yoouz_anon_uid", String(foundUser.id || foundUser.uid), {
-          httpOnly: true,
-          sameSite: "lax",
-          maxAge: 365 * 24 * 60 * 60 * 1000,
-          path: "/"
-        });
-        return res.json({ success: true, user: foundUser });
+        const resolvedUid = String(foundUser.id || foundUser.uid);
+        setUserSessionCookies(req, res, resolvedUid, String(foundUser.email || ""));
+        return res.json({ success: true, user: sanitizePublicUserRecord(foundUser, { isAdmin: false, uid: resolvedUid, email: String(foundUser.email || "").toLowerCase() }) });
       }
 
       const handle = await generateUniqueAnonymousHandle();
@@ -28021,12 +28329,7 @@ app.post("/api/videos/save-review", async (req, res) => {
       localUsers.unshift(userObj);
       writeUsersIndex(localUsers);
 
-      res.cookie("yoouz_anon_uid", uid, {
-        httpOnly: true,
-        sameSite: "lax",
-        maxAge: 365 * 24 * 60 * 60 * 1000,
-        path: "/"
-      });
+      setUserSessionCookies(req, res, uid, "");
 
       return res.json({ success: true, user: userObj });
     } catch (err: any) {
@@ -28037,7 +28340,10 @@ app.post("/api/videos/save-review", async (req, res) => {
   app.get("/api/auth/session", async (req, res) => {
     try {
       const cookies = parseServerCookies(req);
-      const userId = String(req.query.userId || cookies["yoouz_anon_uid"] || "").trim();
+      const verifiedCaller = extractVerifiedUserFromRequest(req);
+      const cookieUid = String(cookies["yoouz_anon_uid"] || "").trim();
+      const queryUid = String(req.query.userId || "").trim();
+      const userId = queryUid || verifiedCaller?.uid || cookieUid;
       if (!userId) return res.json({ success: true, user: null });
       const localUsers = readUsersIndex();
       let found: any = localUsers.find((u: any) => u && (u.id === userId || u.uid === userId)) || null;
@@ -28055,9 +28361,15 @@ app.post("/api/videos/save-review", async (req, res) => {
       }
       if (found && Number(found.scratchVersion || 0) < 6) {
         res.clearCookie("yoouz_anon_uid", { path: "/" });
+        res.clearCookie("yoouz_session", { path: "/" });
         return res.json({ success: true, user: null, expiredScratch: true });
       }
-      return res.json({ success: true, user: found });
+      if (found && !verifiedCaller && cookieUid && cookieUid === String(found.id || found.uid)) {
+        // Upgrade existing anonymous cookie seamlessly to signed session cookie
+        setUserSessionCookies(req, res, cookieUid, String(found.email || ""));
+      }
+      const effectiveRequester = verifiedCaller || (cookieUid && found && cookieUid === String(found.id || found.uid) ? { isAdmin: false, uid: cookieUid, email: String(found.email || "").toLowerCase() } : null);
+      return res.json({ success: true, user: found ? sanitizePublicUserRecord(found, effectiveRequester) : null });
     } catch (err: any) {
       return res.status(500).json({ error: err.message || "Session check failed" });
     }
@@ -28789,12 +29101,7 @@ app.post("/api/videos/save-review", async (req, res) => {
         deviceName
       });
 
-      res.cookie("yoouz_anon_uid", cleanUserId, {
-        httpOnly: true,
-        sameSite: "lax",
-        maxAge: 365 * 24 * 60 * 60 * 1000,
-        path: "/"
-      });
+      setUserSessionCookies(req, res, cleanUserId, String(updatedUser?.email || ""));
 
       return res.json({ success: true, user: updatedUser });
     } catch (err: any) {
@@ -28826,12 +29133,7 @@ app.post("/api/videos/save-review", async (req, res) => {
 
       const targetId = String(restoredUser.id || restoredUser.uid);
 
-      res.cookie("yoouz_anon_uid", targetId, {
-        httpOnly: true,
-        sameSite: "lax",
-        maxAge: 365 * 24 * 60 * 60 * 1000,
-        path: "/"
-      });
+      setUserSessionCookies(req, res, targetId, String(restoredUser?.email || ""));
 
       return res.json({ success: true, user: restoredUser });
     } catch (err: any) {
@@ -28931,12 +29233,7 @@ app.post("/api/videos/save-review", async (req, res) => {
         if (shouldClaim) {
           const targetId = String(session.resolvedUser.id || session.resolvedUser.uid || "");
           if (targetId) {
-            res.cookie("yoouz_anon_uid", targetId, {
-              httpOnly: true,
-              sameSite: "lax",
-              maxAge: 365 * 24 * 60 * 60 * 1000,
-              path: "/"
-            });
+            setUserSessionCookies(req, res, targetId, String(session.resolvedUser.email || ""));
           }
           if (!session.claimedAt) {
             session.claimedAt = Date.now();
@@ -30056,6 +30353,16 @@ app.post("/api/videos/save-review", async (req, res) => {
     ) {
       return false;
     }
+    // Block integer/hex/octal IPv4 obfuscation formats (e.g. 2130706433, 0x7f000001, 0177.0.0.1)
+    if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return false;
+    if (host.split(".").every((part) => /^(0x[0-9a-f]+|\d+)$/i.test(part))) {
+      // If any numeric label starts with 0x or leading 0 (octal), reject outright
+      if (host.split(".").some((part) => /^0x/i.test(part) || (part.length > 1 && part.startsWith("0")))) {
+        return false;
+      }
+      // Require full 4-octet dotted IPv4 (reject shorthand like 127.1)
+      if (host.split(".").length !== 4) return false;
+    }
     // Block IPv4 loopback, private, link-local, CGNAT, and multicast ranges
     const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
     if (ipv4Match) {
@@ -30081,7 +30388,8 @@ app.post("/api/videos/save-review", async (req, res) => {
         host.startsWith("fe80:") ||
         host.startsWith("fc") ||
         host.startsWith("fd") ||
-        host.startsWith("::ffff:")
+        host.startsWith("::ffff:") ||
+        host.startsWith("0:0:0:0:")
       ) {
         return false;
       }
@@ -30126,7 +30434,15 @@ app.post("/api/videos/save-review", async (req, res) => {
         return res.status(400).json({ error: "Please provide a valid public website URL." });
       }
 
-      const expectedContent = expectedTag || `verify_${placeId || 'business'}`;
+      const targetHost = new URL(targetUrl).hostname.toLowerCase().replace(/^www\./, "");
+      const placeIdClean = String(placeId || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+      if (placeIdClean && placeIdClean.includes(".") && targetHost !== placeIdClean && !targetHost.endsWith(`.${placeIdClean}`)) {
+        return res.status(400).json({
+          error: `Website domain (${targetHost}) does not match the business domain being claimed (${placeIdClean}).`
+        });
+      }
+
+      const expectedContent = String(expectedTag || `verify_${placeId || 'business'}`).trim();
       let tagFound = false;
       let metaTagContent = '';
 
@@ -30139,6 +30455,10 @@ app.post("/api/videos/save-review", async (req, res) => {
         });
         clearTimeout(timeoutId);
 
+        if (pageRes.url && !isSafePublicHttpUrl(pageRes.url)) {
+          return res.status(400).json({ error: "Redirected target URL is not a valid public website." });
+        }
+
         if (pageRes.ok) {
           const html = await pageRes.text();
           const $ = cheerio.load(html);
@@ -30146,8 +30466,8 @@ app.post("/api/videos/save-review", async (req, res) => {
                           $('meta[name="yoouz-site-verification"]').attr("content") ||
                           $('meta[name="yoouz"]').attr("content");
           if (metaTag) {
-            metaTagContent = metaTag;
-            if (metaTag.includes(expectedContent) || metaTag.includes("verify_") || metaTag.length > 5) {
+            metaTagContent = metaTag.trim();
+            if (expectedContent.length >= 8 && metaTagContent === expectedContent) {
               tagFound = true;
             }
           }
@@ -30214,15 +30534,36 @@ app.post("/api/videos/save-review", async (req, res) => {
   });
 
   // 4. Send Customer Video Review Invite Emails (Powered by Resend)
+  const inviteRateLimiter = new Map<string, { count: number; windowStart: number }>();
+  const SIMPLE_EMAIL_REGEX = /^[^\s@<>,"']+@[^\s@<>,"']+\.[^\s@<>,"']{2,}$/;
+
   app.post("/api/send-invite-email", async (req, res) => {
     try {
+      if (!isAdminRequest(req)) {
+        const clientIp = String(req.headers["x-forwarded-for"] || req.ip || "unknown").split(",")[0].trim();
+        const now = Date.now();
+        const entry = inviteRateLimiter.get(clientIp);
+        if (entry && now - entry.windowStart < 60 * 60 * 1000) {
+          if (entry.count >= 5) {
+            return res.status(429).json({ error: "Too many invite requests. Please try again later." });
+          }
+          entry.count += 1;
+        } else {
+          inviteRateLimiter.set(clientIp, { count: 1, windowStart: now });
+        }
+      }
+
       const { emails, businessName, placeId, subject, greetingStyle, bodyText, includeIncentive, incentiveText } = req.body;
       if (!emails || !Array.isArray(emails) || emails.length === 0) {
         return res.status(400).json({ error: "No recipient emails provided" });
       }
 
-      const bName = businessName || "Business Partner";
-      const emailSubject = subject || `How was your experience with ${bName}? Snap a 3-second live photo review!`;
+      const bName = String(businessName || "Business Partner").slice(0, 120);
+      const emailSubject = String(subject || `How was your experience with ${bName}? Snap a 3-second live photo review!`).replace(/[\r\n]+/g, " ").slice(0, 200);
+      const safeBNameHtml = escapeXmlText(bName);
+      const safeSubjectHtml = escapeXmlText(emailSubject);
+      const safePlaceParam = encodeURIComponent(String(placeId || "business").slice(0, 160));
+      const safeIncentiveHtml = incentiveText ? escapeXmlText(String(incentiveText).slice(0, 240)) : "";
       const resend = getResendClient();
       const isSimulated = !resend;
       
@@ -30230,7 +30571,8 @@ app.post("/api/videos/save-review", async (req, res) => {
       let lastError: string | null = null;
 
       if (resend) {
-        for (const recipientRaw of emails.slice(0, 50)) {
+        for (const recipientRaw of emails.slice(0, 15)) {
+          if (typeof recipientRaw !== "string") continue;
           try {
             // Parse recipient string for possible name (e.g. "Sarah <sarah@example.com>" or "Sarah, sarah@example.com")
             let recipientEmail = recipientRaw.trim();
@@ -30250,7 +30592,11 @@ app.post("/api/videos/save-review", async (req, res) => {
               }
             }
 
-            const firstName = customerName ? customerName.split(" ")[0] : "";
+            if (!SIMPLE_EMAIL_REGEX.test(recipientEmail) || recipientEmail.length > 254) {
+              continue;
+            }
+
+            const firstName = customerName ? customerName.split(" ")[0].slice(0, 60) : "";
             let greetingPrefix = "";
             if (greetingStyle === "smart_tag") {
               greetingPrefix = firstName ? `Hi ${firstName}, ` : "Hi there, ";
@@ -30258,9 +30604,12 @@ app.post("/api/videos/save-review", async (req, res) => {
               greetingPrefix = "Hello, ";
             }
 
-            let renderedBody = (bodyText || `Thank you for choosing ${bName}! We value your business and would love to hear your feedback.`)
+            const renderedBodyRaw = String(bodyText || `Thank you for choosing ${bName}! We value your business and would love to hear your feedback.`)
+              .slice(0, 1500)
               .replace(/\{business_name\}/g, bName)
               .replace(/\{first_name\}/g, firstName || "there");
+            const safeGreetingHtml = escapeXmlText(greetingPrefix);
+            const safeBodyHtml = escapeXmlText(renderedBodyRaw).replace(/\n/g, "<br/>");
 
             const sendResult = await sendResendEmail({
               to: recipientEmail,
@@ -30271,7 +30620,7 @@ app.post("/api/videos/save-review", async (req, res) => {
                 <head>
                   <meta charset="utf-8">
                   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                  <title>${emailSubject}</title>
+                  <title>${safeSubjectHtml}</title>
                 </head>
                 <body style="margin: 0; padding: 24px 12px; background-color: #09090b; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f4f4f5; -webkit-font-smoothing: antialiased;">
                   <div style="max-width: 520px; margin: 0 auto; background-color: #121215; border: 1px solid #27272a; border-radius: 24px; padding: 36px 28px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6);">
@@ -30283,24 +30632,24 @@ app.post("/api/videos/save-review", async (req, res) => {
                           <div style="font-size: 22px; line-height: 40px; color: #09090b; font-weight: 900;">★</div>
                         </td>
                         <td style="padding-left: 12px; vertical-align: middle;">
-                          <div style="font-size: 18px; font-weight: 800; color: #ffffff; line-height: 1.2;">${bName}</div>
+                          <div style="font-size: 18px; font-weight: 800; color: #ffffff; line-height: 1.2;">${safeBNameHtml}</div>
                           <div style="font-size: 11px; font-weight: 600; color: #a1a1aa; margin-top: 2px;">Verified Feedback on Yoouz</div>
                         </td>
                       </tr>
                     </table>
 
                     <p style="font-size: 15px; line-height: 24px; color: #e4e4e7; margin: 0 0 20px 0;">
-                      <strong style="color: #ffffff;">${greetingPrefix}</strong>${renderedBody}
+                      <strong style="color: #ffffff;">${safeGreetingHtml}</strong>${safeBodyHtml}
                     </p>
 
-                    ${includeIncentive && incentiveText ? `
+                    ${includeIncentive && safeIncentiveHtml ? `
                       <div style="padding: 14px 18px; background-color: #18181b; border: 1px solid #3f3f46; border-radius: 14px; color: #fef08a; font-size: 13px; font-weight: 600; margin-bottom: 24px;">
-                        ✨ ${incentiveText}
+                        ✨ ${safeIncentiveHtml}
                       </div>
                     ` : ''}
 
                     <div style="text-align: center; margin: 28px 0;">
-                      <a href="https://yoouz.com/?place=${placeId || 'business'}&action=record" style="display: inline-block; background-color: #ffffff; color: #09090b; font-weight: 800; font-size: 15px; padding: 14px 34px; border-radius: 12px; text-decoration: none; letter-spacing: -0.2px; box-shadow: 0 4px 20px rgba(255, 255, 255, 0.15);">
+                      <a href="https://yoouz.com/?place=${safePlaceParam}&action=record" style="display: inline-block; background-color: #ffffff; color: #09090b; font-weight: 800; font-size: 15px; padding: 14px 34px; border-radius: 12px; text-decoration: none; letter-spacing: -0.2px; box-shadow: 0 4px 20px rgba(255, 255, 255, 0.15);">
                         Snap Live Photo Review →
                       </a>
                     </div>
@@ -30314,7 +30663,7 @@ app.post("/api/videos/save-review", async (req, res) => {
                 </body>
                 </html>
               `,
-              fromName: `${bName} via Yoouz`
+              fromName: `${bName.replace(/[\r\n<>"]/g, "")} via Yoouz`
             });
             
             if (!sendResult.success) {
@@ -31610,28 +31959,34 @@ Timestamp: ${new Date(timestamp).toUTCString()}
   // Photo proxy for Google Places API images (prevents exposing API key & CORS issues)
   app.get("/api/places/photo", async (req, res) => {
     try {
-      const photoName = req.query.name as string;
+      const photoName = String(req.query.name || "").trim();
       const gmpKey =
         process.env.GOOGLE_MAPS_PLATFORM_KEY ||
         process.env.GOOGLE_MAPS_API_KEY ||
         process.env.VITE_GOOGLE_MAPS_API_KEY ||
         process.env.GOOGLE_PLACES_API_KEY;
 
-      if (!photoName || !gmpKey || gmpKey.startsWith("MY_") || gmpKey === "YOUR_API_KEY") {
+      if (!photoName || !/^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/.test(photoName) || !gmpKey || gmpKey.startsWith("MY_") || gmpKey === "YOUR_API_KEY") {
         return res.status(404).send("Not found");
       }
 
-      const maxHeight = req.query.maxHeightPx || "800";
-      const maxWidth = req.query.maxWidthPx || "1200";
-      const photoUrl = `https://places.googleapis.com/v1/${photoName}/media?key=${gmpKey}&maxHeightPx=${maxHeight}&maxWidthPx=${maxWidth}`;
+      const parsedHeight = parseInt(String(req.query.maxHeightPx || "800"), 10);
+      const parsedWidth = parseInt(String(req.query.maxWidthPx || "1200"), 10);
+      const maxHeight = Math.min(2400, Math.max(100, Number.isFinite(parsedHeight) ? parsedHeight : 800));
+      const maxWidth = Math.min(2400, Math.max(100, Number.isFinite(parsedWidth) ? parsedWidth : 1200));
+      const photoUrl = `https://places.googleapis.com/v1/${photoName}/media?key=${encodeURIComponent(gmpKey)}&maxHeightPx=${maxHeight}&maxWidthPx=${maxWidth}`;
 
-      const response = await fetch(photoUrl);
+      const response = await fetch(photoUrl, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) {
         return res.status(404).send("Not found");
       }
 
-      const contentType = response.headers.get("content-type") || "image/jpeg";
+      const contentType = (response.headers.get("content-type") || "image/jpeg").toLowerCase();
+      if (!contentType.startsWith("image/") || contentType.includes("svg")) {
+        return res.status(404).send("Not found");
+      }
       res.setHeader("Content-Type", contentType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "public, max-age=86400");
       const arrayBuffer = await response.arrayBuffer();
       res.send(Buffer.from(arrayBuffer));
@@ -32232,30 +32587,12 @@ Timestamp: ${new Date(timestamp).toUTCString()}
 
   // Cloud SQL & BunnyDB Auth API Endpoints
   const requireAuth = async (req: any, res: any, next: any) => {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Unauthorized: Missing token' });
+    const verified = extractVerifiedUserFromRequest(req);
+    if (!verified) {
+      return res.status(401).json({ error: 'Unauthorized: Valid session required' });
     }
-    const token = authHeader.split('Bearer ')[1];
-    try {
-      // Decode JWT payload statelessly without external Google dependencies
-      const parts = token.split('.');
-      if (parts.length === 3) {
-        // Base64URL decoding helper
-        const base64Url = parts[1];
-        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        const payload = JSON.parse(Buffer.from(base64, 'base64').toString('utf8'));
-        req.user = payload;
-        next();
-      } else {
-        // Fallback or guest simulation if the token is simple/mock
-        req.user = { uid: token, email: `${token}@user.com` };
-        next();
-      }
-    } catch (error) {
-      console.error('Error verifying BunnyDB ID token:', error);
-      return res.status(401).json({ error: 'Unauthorized: Invalid token' });
-    }
+    req.user = verified;
+    next();
   };
 
   
@@ -32264,7 +32601,8 @@ Timestamp: ${new Date(timestamp).toUTCString()}
     try {
       const name = String(req.query.name || "User");
       const cleanName = name.replace(/^(een|a|the)\s+/i, "").trim() || "U";
-      let char = (cleanName.startsWith('@') ? cleanName.substring(1) : cleanName).split(/\s+/)[0].charAt(0).toUpperCase() || "U";
+      const rawChar = (cleanName.startsWith('@') ? cleanName.substring(1) : cleanName).split(/\s+/)[0].charAt(0).toUpperCase() || "U";
+      const safeChar = escapeXmlText(rawChar);
 
       if (cleanName.toLowerCase().includes("yoouz") || cleanName.toLowerCase().includes("admin")) {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
@@ -32275,6 +32613,8 @@ Timestamp: ${new Date(timestamp).toUTCString()}
           </g>
         </svg>`;
         res.setHeader("Content-Type", "image/svg+xml");
+        res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+        res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("Cache-Control", "public, max-age=31536000");
         return res.send(svg);
       }
@@ -32295,8 +32635,10 @@ Timestamp: ${new Date(timestamp).toUTCString()}
       }
 
       if (!bg && req.query.background && typeof req.query.background === 'string' && req.query.background !== '27272a') {
-        const bgQuery = req.query.background.trim();
-        bg = bgQuery.startsWith('#') ? bgQuery : `#${bgQuery}`;
+        const bgQuery = req.query.background.trim().replace(/^#/, '');
+        if (/^[0-9a-fA-F]{6}$/.test(bgQuery)) {
+          bg = `#${bgQuery}`;
+        }
       }
 
       if (!bg) {
@@ -32310,10 +32652,12 @@ Timestamp: ${new Date(timestamp).toUTCString()}
       
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
         <rect width="128" height="128" fill="${bg}"/>
-        <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Google Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="700" font-size="64px">${char}</text>
+        <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Google Sans', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-weight="700" font-size="64px">${safeChar}</text>
       </svg>`;
       
       res.setHeader("Content-Type", "image/svg+xml");
+      res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Cache-Control", "public, max-age=31536000"); // 1 year
       res.send(svg);
     } catch (e) {
@@ -40758,7 +41102,7 @@ const BUSINESS_QUERY_CACHE = new Map<string, { data: ResolvedBusinessData; times
 
     const cleanForLetter = nameParam.includes('@') ? nameParam.split('@')[0] : nameParam;
     const firstWord = cleanForLetter.replace(/^@/, '').split(/\s+/)[0] || 'U';
-    const letter = (firstWord.charAt(0) || 'U').toUpperCase();
+    const letter = escapeXmlText((firstWord.charAt(0) || 'U').toUpperCase());
 
     const normalizedSeed = serverNormalizeSeed(seedParam || nameParam);
     let color = SERVER_AVATAR_PALETTE[serverHashString(normalizedSeed) % SERVER_AVATAR_PALETTE.length];
@@ -40777,6 +41121,8 @@ const BUSINESS_QUERY_CACHE = new Map<string, { data: ResolvedBusinessData; times
     </svg>`;
 
     res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(200).send(svg);
   });
 
@@ -41738,6 +42084,7 @@ const BUSINESS_QUERY_CACHE = new Map<string, { data: ResolvedBusinessData; times
                   },
                   signal: (AbortSignal as any).timeout ? AbortSignal.timeout(2500) : undefined
                 });
+                if (fbResp.url && !isSafePublicHttpUrl(fbResp.url)) continue;
                 const fbType = (fbResp.headers.get('content-type') || '').toLowerCase();
                 if (fbResp.ok && (fbType.includes('image') || fbType.includes('octet-stream') || fbUrl.endsWith('.ico'))) {
                   const fbBuf = Buffer.from(await fbResp.arrayBuffer());
@@ -41745,6 +42092,10 @@ const BUSINESS_QUERY_CACHE = new Map<string, { data: ResolvedBusinessData; times
                     const resolvedFbType = fbType.includes('image') ? fbType : (fbUrl.endsWith('.svg') ? 'image/svg+xml' : 'image/png');
                     cacheProxyImage(proxyCacheKey, fbBuf, resolvedFbType);
                     res.setHeader('Content-Type', resolvedFbType);
+                    res.setHeader('X-Content-Type-Options', 'nosniff');
+                    if (resolvedFbType.includes('svg')) {
+                      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+                    }
                     res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
                     res.setHeader('Access-Control-Allow-Origin', '*');
                     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -42446,8 +42797,10 @@ const isPlaceCard = type === 'place';
 
   // Dedicated Open Graph Preview Page for User Review & Download
   app.get(['/preview-og', '/api/og-preview'], async (req: any, res: any) => {
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0].trim();
+    const host = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : 'www.yoouz.com';
+    const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+    const proto = rawProto === 'http' ? 'http' : 'https';
     const baseUrl = `${proto}://${host}`;
 
     const html = `<!DOCTYPE html>
@@ -42792,7 +43145,7 @@ app.get('/api/og-preview-v2', async (req, res) => {
     try {
       const response = await fetch(thumbUrl, { signal: AbortSignal.timeout(4000) });
       const ct = (response.headers.get("content-type") || "").toLowerCase();
-      if (response.ok && ct.startsWith("image/")) {
+      if (response.ok && (!response.url || isSafePublicHttpUrl(response.url)) && ct.startsWith("image/") && !ct.includes("svg")) {
         const arrayBuffer = await response.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
         if (buffer.length > 0 && buffer.length <= 5 * 1024 * 1024) {

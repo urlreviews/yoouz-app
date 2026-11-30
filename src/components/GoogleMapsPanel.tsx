@@ -20,6 +20,7 @@ import {
 import { Place, VideoReview } from "../types";
 import { formatBusinessName, getEffectivePlaceDescription, formatPhoneNumber, getGoogleMapsEmbedUrl } from "../utils/placeUtils";
 import { getProxiedImageUrl } from "../utils/logoUtils";
+import { toSafeHttpUrl } from "../utils/urlSafety";
 import { GoogleVideoReviewCard } from "./GoogleVideoReviewCard";
 import { CopoStarRating } from "./CopoStarRating";
 
@@ -477,9 +478,9 @@ export const GoogleMapsPanel: React.FC<GoogleMapsPanelProps> = ({
                 <div className="flex items-center gap-3">
                   <Globe className="w-5 h-5 text-zinc-200 shrink-0" />
                   <a
-                    href={place.website}
+                    href={toSafeHttpUrl(place.website)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="text-zinc-200 hover:underline truncate max-w-[280px]"
                   >
                     {place.website.replace(/^(https?:\/\/)?(www\.)?/, "").replace(/\/$/, "")}

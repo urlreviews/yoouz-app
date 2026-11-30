@@ -2281,7 +2281,7 @@ export function App() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, variants })
     }).catch(() => {
-      fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+      adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     });
   };
 
@@ -2304,7 +2304,7 @@ export function App() {
         body: JSON.stringify({ ids, variants: allVariants })
       });
     } catch (e) {
-      await Promise.all(ids.map(id => fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {})));
+      await Promise.all(ids.map(id => adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {})));
     }
   };
 
@@ -2384,7 +2384,7 @@ export function App() {
           handle: userToDelete.handle
         })
       }).catch(() => {});
-      fetch(`/api/nosql/users/${encodeURIComponent(userToDelete.id || userToDelete.uid)}`, {
+      adminFetch(`/api/nosql/users/${encodeURIComponent(userToDelete.id || userToDelete.uid)}`, {
         method: "DELETE"
       }).catch(() => {});
     } catch (e) {}
@@ -4452,8 +4452,8 @@ export function App() {
                     Boolean(businessSession && (businessSession.placeId === p.id || businessSession.placeId === canonId || businessSession.domain === domain));
                   
                   const isYoouz = key === 'yoouz.com' || canonId === 'yoouz.com' || p.id === 'yoouz.com' || (p.name && p.name.toLowerCase() === 'yoouz');
-                  // Only yoouz.com, locally claimed for this place, or explicitly claimed place (not leaked info@yoouz.com)
-                  const isClaimed = Boolean(isYoouz || isClaimedLocally || (p.isClaimed && (isYoouz || (p.claimedByEmail && p.claimedByEmail !== 'info@yoouz.com'))));
+                  // Only yoouz.com, locally claimed for this place, or explicitly claimed place (never exposing personal owner email publicly)
+                  const isClaimed = Boolean(isYoouz || isClaimedLocally || (p.isClaimed && (isYoouz || !p.claimedByEmail || p.claimedByEmail !== 'info@yoouz.com')));
                   const isVerified = Boolean(p.isVerified || isClaimed || isYoouz);
                   const claimedByEmail = isYoouz 
                     ? "info@yoouz.com" 

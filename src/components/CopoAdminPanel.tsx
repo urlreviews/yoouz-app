@@ -75,6 +75,7 @@ import {
 import { isAuthorMatch, recordDeletedUsersInLocalStorage, isUserDeleted, getSafeAvatarUrl, extractCleanDomain, formatBusinessName, KNOWN_OFFICIAL_NAMES, isClientDeletedVideo, purgeVideoIdFromClientStorage } from "../utils/placeUtils";
 import { generateGoogleLetterAvatarSvg } from "../lib/avatar";
 import { getPlaceLogoUrl, YOOUZ_LOGO_DATA_URI, getProxiedImageUrl } from "../utils/logoUtils";
+import { toSafeHttpUrl } from "../utils/urlSafety";
 import { releaseVideoHardwareDecoder } from "../utils/videoUtils";
 import { formatRecordedDate, parseTimestampToMs } from "../utils/dateUtils";
 import { CopoBrandLogo } from "./CopoBrandLogo";
@@ -409,7 +410,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
       } else if (tableName === "shares") {
         endpoint = `/api/admin/shares?_t=${Date.now()}`;
       }
-      const res = await (endpoint.startsWith("/api/admin/") ? adminFetch(endpoint, { cache: "no-store" }) : fetch(endpoint, { cache: "no-store" }));
+      const res = await adminFetch(endpoint, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -1000,7 +1001,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
 
   const handleDeleteAdminChat = async (chatId: string) => {
     try {
-      const res = await fetch(`/api/nosql/chats/${chatId}`, { method: "DELETE" });
+      const res = await adminFetch(`/api/nosql/chats/${chatId}`, { method: "DELETE" });
       if (res.ok) {
         setAdminChats((prev) => prev.filter((c) => c.id !== chatId));
         setSelectedChatIds((prev) => prev.filter((id) => id !== chatId));
@@ -1017,7 +1018,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
     if (selectedChatIds.length === 0) return;
     try {
       await Promise.all(
-        selectedChatIds.map((id) => fetch(`/api/nosql/chats/${id}`, { method: "DELETE" }))
+        selectedChatIds.map((id) => adminFetch(`/api/nosql/chats/${id}`, { method: "DELETE" }))
       );
       setAdminChats((prev) => prev.filter((c) => !selectedChatIds.includes(c.id)));
       showToast(`Deleted ${selectedChatIds.length} chat thread(s) successfully.`);
@@ -1068,7 +1069,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
       updatedAt: Date.now()
     };
     try {
-      await fetch(`/api/nosql/chats/${inspectChatModal.id}`, {
+      await adminFetch(`/api/nosql/chats/${inspectChatModal.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1835,7 +1836,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
       if (res.ok) {
         showToast(`User ${targetName || targetEmail || "account"} deleted permanently.`);
       } else {
-        await fetch(`/api/nosql/users/${encodeURIComponent(targetId || targetUid)}`, { method: "DELETE" });
+        await adminFetch(`/api/nosql/users/${encodeURIComponent(targetId || targetUid)}`, { method: "DELETE" });
         showToast(`User ${targetName || targetEmail || "account"} deleted.`);
       }
       setTimeout(() => fetchLiveStats(true), 400);
@@ -2856,12 +2857,12 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ videoId: strId })
         }),
-        fetch("/api/videos/delete", {
+        adminFetch("/api/videos/delete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ videoId: strId })
         }),
-        fetch(`/api/nosql/videoReviews/${encodeURIComponent(strId)}`, { method: "DELETE" }),
+        adminFetch(`/api/nosql/videoReviews/${encodeURIComponent(strId)}`, { method: "DELETE" }),
         adminFetch("/api/admin/bunny/sync-library", { method: "POST" })
       ]);
     } catch (e) {}
@@ -2902,7 +2903,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
           body: JSON.stringify({ videoIds: idsToDelete })
         }),
         ...idsToDelete.map((id) =>
-          fetch(`/api/nosql/videoReviews/${encodeURIComponent(id)}`, { method: "DELETE" })
+          adminFetch(`/api/nosql/videoReviews/${encodeURIComponent(id)}`, { method: "DELETE" })
         ),
         adminFetch("/api/admin/bunny/sync-library", { method: "POST" })
       ]);
@@ -2955,7 +2956,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
     setConfirmDeletePlaceId(null);
     showToast("Place record removed from directory and database.");
     try {
-      await fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" });
     } catch {}
     setTimeout(() => fetchLiveStats(true), 400);
   };
@@ -2974,7 +2975,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
     setConfirmBulkDeletePlaces(false);
     showToast(`Deleted ${count} selected places.`);
     try {
-      await Promise.allSettled(ids.map((id) => fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
+      await Promise.allSettled(ids.map((id) => adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
     } catch {}
     setTimeout(() => fetchLiveStats(true), 400);
   };
@@ -2993,7 +2994,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
     setConfirmPurgeAllPlaces(false);
     showToast("All place records purged from database.");
     try {
-      await Promise.allSettled(ids.map((id) => fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
+      await Promise.allSettled(ids.map((id) => adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
     } catch {}
     setTimeout(() => fetchLiveStats(true), 400);
   };
@@ -3012,7 +3013,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
     setConfirmBulkDeleteBusinesses(false);
     showToast(`Deleted ${count} selected businesses.`);
     try {
-      await Promise.allSettled(ids.map((id) => fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
+      await Promise.allSettled(ids.map((id) => adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
     } catch {}
     setTimeout(() => fetchLiveStats(true), 400);
   };
@@ -3025,7 +3026,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
     setConfirmPurgeAllBusinesses(false);
     showToast("Purged all claimed businesses.");
     try {
-      await Promise.allSettled(ids.map((id) => fetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
+      await Promise.allSettled(ids.map((id) => adminFetch(`/api/nosql/places/${encodeURIComponent(id)}`, { method: "DELETE" })));
     } catch {}
     setTimeout(() => fetchLiveStats(true), 400);
   };
@@ -5186,7 +5187,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                             </p>
                             {domain && (
                               <a
-                                href={websiteUrl}
+                                href={toSafeHttpUrl(websiteUrl)}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 hover:text-white mt-1 truncate max-w-full"
@@ -5435,7 +5436,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                             </p>
                             {cleanDomain && (
                               <a
-                                href={place.website || `https://${place.brandDomain}`}
+                                href={toSafeHttpUrl(place.website || `https://${place.brandDomain}`)}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-1 text-xs font-mono text-zinc-300 hover:text-white mt-1 truncate max-w-full"
@@ -5699,7 +5700,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                                             body: JSON.stringify({ videoIds: userVidIds })
                                           }),
                                           ...userVidIds.map((id) =>
-                                            fetch(`/api/nosql/videoReviews/${encodeURIComponent(id)}`, { method: "DELETE" })
+                                            adminFetch(`/api/nosql/videoReviews/${encodeURIComponent(id)}`, { method: "DELETE" })
                                           )
                                         ]);
                                       } catch {}
@@ -6013,7 +6014,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                         showToast(`Deleted ${keysToDelete.length} comment(s) permanently.`);
                         try {
                           await Promise.allSettled(
-                            targets.map((t) => fetch(`/api/nosql/comments/${encodeURIComponent(t.comment.id)}`, { method: "DELETE" }))
+                            targets.map((t) => adminFetch(`/api/nosql/comments/${encodeURIComponent(t.comment.id)}`, { method: "DELETE" }))
                           );
                         } catch {}
                         setTimeout(() => fetchLiveStats(true), 400);
@@ -6274,7 +6275,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                                 {item.comment.attachments.map((attUrl: string, attIdx: number) => (
                                   <a
                                     key={attIdx}
-                                    href={attUrl}
+                                    href={toSafeHttpUrl(attUrl)}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="block w-14 h-14 rounded-xl overflow-hidden border border-white/[0.1] hover:border-white/30 transition-colors"
@@ -6368,7 +6369,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                                       })
                                     );
                                     try {
-                                      await fetch(`/api/nosql/comments/${encodeURIComponent(targetCommentId)}`, { method: "DELETE" });
+                                      await adminFetch(`/api/nosql/comments/${encodeURIComponent(targetCommentId)}`, { method: "DELETE" });
                                     } catch {}
                                     setConfirmDeleteCommentInfo(null);
                                     showToast("Comment deleted permanently.");
@@ -7769,7 +7770,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                       <div className="min-w-0 space-y-0.5">
                         <div className="text-xs font-medium text-white">{item.label}</div>
                         <a
-                          href={item.url}
+                          href={toSafeHttpUrl(item.url)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-xs font-mono text-zinc-300 hover:text-white hover:underline break-all inline-flex items-center gap-1"
@@ -8098,7 +8099,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                                               if (targetTable === "likes" || targetTable === "bookmarks" || targetTable === "shares") {
                                                 res = await adminFetch(`/api/admin/${encodeURIComponent(targetTable)}/${encodeURIComponent(String(itemId))}`, { method: "DELETE" });
                                               } else {
-                                                res = await fetch(`/api/nosql/${encodeURIComponent(targetTable)}/${encodeURIComponent(String(itemId))}`, { method: "DELETE" });
+                                                res = await adminFetch(`/api/nosql/${encodeURIComponent(targetTable)}/${encodeURIComponent(String(itemId))}`, { method: "DELETE" });
                                               }
                                               if (res.ok) {
                                                 showToast(`Deleted row ${itemId}`);
@@ -8554,7 +8555,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                             {agency.website && (
                               <div className="flex items-center gap-2 truncate">
                                 <Globe className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-                                <a href={agency.website} target="_blank" rel="noopener noreferrer" className="text-zinc-200 hover:text-white hover:underline truncate">
+                                <a href={toSafeHttpUrl(agency.website)} target="_blank" rel="noopener noreferrer" className="text-zinc-200 hover:text-white hover:underline truncate">
                                   {agency.website}
                                 </a>
                               </div>
@@ -9479,7 +9480,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
 
                   try {
                     await Promise.allSettled([
-                      fetch(`/api/nosql/videoReviews/${encodeURIComponent(video.id)}`, {
+                      adminFetch(`/api/nosql/videoReviews/${encodeURIComponent(video.id)}`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
@@ -9488,7 +9489,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                         })
                       }),
                       isReply && parentCommentId
-                        ? fetch(`/api/nosql/comments/${encodeURIComponent(parentCommentId)}`, {
+                        ? adminFetch(`/api/nosql/comments/${encodeURIComponent(parentCommentId)}`, {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({
@@ -9498,7 +9499,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                               merge: true
                             })
                           })
-                        : fetch(`/api/nosql/comments/${encodeURIComponent(comment.id)}`, {
+                        : adminFetch(`/api/nosql/comments/${encodeURIComponent(comment.id)}`, {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({
@@ -9741,7 +9742,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                   {selectedCommentDetailModal.comment.attachments.map((attUrl: string, attIdx: number) => (
                     <a
                       key={attIdx}
-                      href={attUrl}
+                      href={toSafeHttpUrl(attUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="block w-20 h-20 rounded-xl overflow-hidden border border-white/[0.08] hover:border-white/[0.25] transition-colors"

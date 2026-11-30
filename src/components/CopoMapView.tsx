@@ -22,6 +22,7 @@ import { Place, VideoReview } from "../types";
 import { isValidLatLng, sanitizeLatLng, getCachedUserLocation } from "../utils/geo";
 import { isPlaceReviewMatch, getGoogleMapsDirectionsUrl, getReviewTime } from "../utils/placeUtils";
 import { getProxiedImageUrl } from "../utils/logoUtils";
+import { toSafeHttpUrl } from "../utils/urlSafety";
 import { CopoStarRating } from "./CopoStarRating";
 
 interface CopoMapViewProps {
@@ -411,9 +412,9 @@ export const CopoMapView: React.FC<CopoMapViewProps> = ({
                   <div className="px-4 py-3 flex items-center gap-3.5 hover:bg-zinc-900/50 transition-colors">
                     <Globe className="w-5 h-5 text-zinc-200 shrink-0" />
                     <a
-                      href={selectedPlace.website}
+                      href={toSafeHttpUrl(selectedPlace.website)}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="text-zinc-200 hover:text-white hover:underline font-medium truncate"
                     >
                       {selectedPlace.website.replace(/^(https?:\/\/)?(www\.)?/, "").replace(/\/$/, "")}
