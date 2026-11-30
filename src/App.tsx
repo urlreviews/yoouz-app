@@ -2104,11 +2104,13 @@ export function App() {
       const deleteRequests: Promise<Response>[] = [
         fetch("/api/videos/delete", {
           method: "POST",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ videoId: targetId })
         }),
         fetch(`/api/nosql/videoReviews/${encodeURIComponent(targetId)}`, {
-          method: "DELETE"
+          method: "DELETE",
+          credentials: "include"
         })
       ];
       if (hasAdminToken()) {
@@ -2202,6 +2204,7 @@ export function App() {
     
     // 7. Call backend admin API & video delete endpoints
     try {
+      const useAdminAuth = hasAdminToken();
       await Promise.allSettled([
         adminFetch("/api/admin/videos/bulk-delete", {
           method: "POST",
@@ -2209,12 +2212,16 @@ export function App() {
           body: JSON.stringify({ videoIds: targetIds })
         }),
         ...targetIds.flatMap(id => [
-          fetch("/api/videos/delete", {
+          (useAdminAuth ? adminFetch : fetch)("/api/videos/delete", {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ videoId: id })
           }),
-          fetch(`/api/nosql/videoReviews/${encodeURIComponent(id)}`, { method: "DELETE" })
+          (useAdminAuth ? adminFetch : fetch)(`/api/nosql/videoReviews/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+            credentials: "include"
+          })
         ])
       ]);
     } catch (e) {
@@ -3788,6 +3795,7 @@ export function App() {
     try {
       await fetch('/api/user/deactivate-account', {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...userToDeactivate,
@@ -3876,6 +3884,7 @@ export function App() {
     try {
       await fetch('/api/user/delete-account', {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(userToPurge)
       });
@@ -6867,15 +6876,22 @@ export function App() {
       })
     );
 
-    // Call /api/follow for place
-    fetch("/api/follow", {
+    // Persist place follow to backend interactions endpoint
+    const matchedPlaceObj = places.find(
+      (p) =>
+        String(p.id).toLowerCase() === cleanPlaceId.toLowerCase() ||
+        ((p as any).slug && String((p as any).slug).toLowerCase() === cleanPlaceId.toLowerCase())
+    );
+    fetch("/api/interactions/follow", {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         followerUserId: followerUid,
         followerName: activeUser.name || "User",
         followerAvatar: activeUser.avatar || "",
         placeId: cleanPlaceId,
+        placeName: matchedPlaceObj?.name || "",
         type: "place",
         isFollowed: !isFollowing
       })

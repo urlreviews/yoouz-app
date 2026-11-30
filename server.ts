@@ -25216,7 +25216,7 @@ ${imageEntries.join('\n')}
     }
   });
 
-  app.post("/api/interactions/follow", async (req, res) => {
+  app.post(["/api/interactions/follow", "/api/follow"], async (req, res) => {
     try {
       const { followerUserId, followerName, followerAvatar, targetHandle, targetUserId, isFollowed, type, placeId, placeName } = req.body || {};
       

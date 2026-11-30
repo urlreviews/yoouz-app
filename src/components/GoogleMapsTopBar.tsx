@@ -99,8 +99,19 @@ export const GoogleMapsTopBar: React.FC<GoogleMapsTopBarProps> = ({
           {/* Search Glass Button */}
           <button
             id="btn-search-trigger"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-zinc-800 transition-colors shrink-0"
+            type="button"
+            onClick={() => {
+              const input = document.getElementById("google-maps-search-input") as HTMLInputElement | null;
+              if (input) {
+                input.focus();
+                if (searchQuery.trim()) {
+                  onSearchChange(searchQuery.trim());
+                }
+              }
+            }}
+            className="w-9 h-9 rounded-full flex items-center justify-center text-white hover:bg-zinc-800 transition-colors shrink-0 cursor-pointer"
             title="Search"
+            aria-label="Search"
           >
             <Search className="w-5 h-5" />
           </button>
@@ -139,28 +150,16 @@ export const GoogleMapsTopBar: React.FC<GoogleMapsTopBarProps> = ({
         })}
       </div>
 
-      {/* Right Google Account & Apps Widget */}
+      {/* Right Quick Actions */}
       <div className="flex items-center gap-2 pointer-events-auto shrink-0">
         <button
+          type="button"
           onClick={onOpenRecord}
-          className="hidden sm:flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-zinc-900 border border-zinc-800 text-white hover:bg-zinc-800 text-[13px] font-bold shadow-sm transition-all"
+          className="hidden sm:flex items-center gap-1.5 h-10 px-3.5 rounded-full bg-zinc-900 border border-zinc-800 text-white hover:bg-zinc-800 text-[13px] font-bold shadow-sm transition-all cursor-pointer"
         >
           <Camera className="w-4 h-4 text-white" />
           <span>Add Review</span>
         </button>
-
-        <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-200 hover:text-white hover:bg-zinc-800 shadow-sm cursor-pointer">
-          <Grid className="w-5 h-5" />
-        </div>
-
-        {/* User Account Avatar */}
-        <div
-          id="user-account-avatar"
-          className="w-10 h-10 rounded-full bg-zinc-800 border-2 border-zinc-700 text-white font-bold text-base flex items-center justify-center shadow-md cursor-pointer hover:border-white transition-all"
-          title="Account Profile"
-        >
-          J
-        </div>
       </div>
     </div>
   );

@@ -12,7 +12,9 @@ import {
   Award,
   Tag,
   CheckCircle,
-  MapPin
+  MapPin,
+  Copy,
+  Check
 } from "lucide-react";
 import { VideoReview } from "../types";
 import { formatRecordedDate } from "../utils/dateUtils";
@@ -40,7 +42,21 @@ export const GoogleVideoReviewCard: React.FC<GoogleVideoReviewCardProps> = ({
   const [isMuted, setIsMuted, isSessionAudioUnlocked, unlockAudioSession] = useGlobalMute();
   const [isActualMuted, setIsActualMuted] = useState<boolean>(isMuted || !isSessionAudioUnlocked);
   const [localBlobUrl, setLocalBlobUrl] = useState<string | null>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [isMenuOpen]);
 
   useEffect(() => {
     let active = true;
@@ -162,12 +178,83 @@ export const GoogleVideoReviewCard: React.FC<GoogleVideoReviewCardProps> = ({
           </div>
         </div>
 
-        <button
-          className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-200 hover:bg-zinc-800 transition-colors"
-          title="More options"
-        >
-          <MoreVertical className="w-4 h-4" />
-        </button>
+        <div ref={menuRef} className="relative">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsMenuOpen((prev) => !prev);
+            }}
+            aria-expanded={isMenuOpen}
+            aria-haspopup="menu"
+            aria-label="Review options"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
+            title="More options"
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
+
+          {isMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-9 z-30 w-44 rounded-xl bg-zinc-900 border border-white/[0.12] shadow-2xl py-1 text-xs text-zinc-200 animate-in fade-in duration-150"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMenuOpen(false);
+                  onOpenVideoModal(review);
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center gap-2 cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5 text-zinc-400" />
+                <span>View full review</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMenuOpen(false);
+                  onShareReview(review);
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center gap-2 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 text-zinc-400" />
+                <span>Share review</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const shareUrl = `${window.location.origin}/?video=${encodeURIComponent(review.id)}`;
+                  navigator.clipboard?.writeText(shareUrl).catch(() => {});
+                  setCopiedLink(true);
+                  setTimeout(() => {
+                    setCopiedLink(false);
+                    setIsMenuOpen(false);
+                  }, 1200);
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-white/[0.08] flex items-center gap-2 cursor-pointer"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-400 font-medium">Link copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Copy link</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* 2. Rating Stars & Timestamp */}

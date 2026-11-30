@@ -1357,7 +1357,6 @@ const InvestorKeynoteVideoTheater: React.FC<{
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         >
           <source src="/api/pitch/video?v=2" type="video/mp4" />
-          <source src="/assets/aistudio/Yoouz_Pitch__29fdcffc.mp4" type="video/mp4" />
         </video>
 
         {/* Obsidian Apple-Keynote Poster Curtain (dismissed seamlessly on play) */}

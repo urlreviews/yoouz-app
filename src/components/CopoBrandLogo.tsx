@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { extractDomain, KNOWN_BRAND_LOGOS, getProxiedImageUrl, isFaviconUrl, isGenericOrPlaceholderLogo, isWhiteOrInvertedLogo, isCrossBrandPortfolioLogo, checkImageNeedsDarkContrast } from "../utils/logoUtils";
+import { extractDomain, KNOWN_BRAND_LOGOS, getProxiedImageUrl, isFaviconUrl, isGenericOrPlaceholderLogo, isWhiteOrInvertedLogo, isCrossBrandPortfolioLogo, checkImageNeedsDarkContrast, checkImageIsVisuallyBlank } from "../utils/logoUtils";
 import { isValidDomainUrl } from "../utils/placeUtils";
 import { isImagePreloaded } from "../utils/preloadUtils";
 
@@ -245,11 +245,25 @@ export const CopoBrandLogo: React.FC<CopoBrandLogoProps> = ({
     return false;
   };
 
+  // Safety timeout: if a logo candidate stalls without loading or erroring, advance automatically so the tile is never stuck blank
+  useEffect(() => {
+    if (!currentSrc || imgLoaded || loadedSrc || candidateIdx >= candidateUrls.length) return;
+    const timer = window.setTimeout(() => {
+      if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) return;
+      failedUrlsRef.current.add(currentSrc);
+      setCandidateIdx((prev) => prev + 1);
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [currentSrc, imgLoaded, loadedSrc, candidateIdx, candidateUrls.length]);
+
   // Synchronously handle images that are already complete in browser memory cache
   useEffect(() => {
     const img = imgRef.current;
     if (img && currentSrc && img.complete && img.naturalWidth > 0) {
-      if (isAcceptableLogoDimensions(img.naturalWidth, img.naturalHeight, currentSrc)) {
+      if (
+        isAcceptableLogoDimensions(img.naturalWidth, img.naturalHeight, currentSrc) &&
+        !checkImageIsVisuallyBlank(img, currentSrc)
+      ) {
         const darkNeeded = checkImageNeedsDarkContrast(img, currentSrc);
         setNeedsDarkContrast(darkNeeded);
         KNOWN_LOADED_LOGOS.add(currentSrc);
@@ -259,6 +273,9 @@ export const CopoBrandLogo: React.FC<CopoBrandLogoProps> = ({
         setLoadedSrc(currentSrc);
         setImgLoaded(true);
         onLoad?.();
+      } else {
+        failedUrlsRef.current.add(currentSrc);
+        setCandidateIdx((prev) => prev + 1);
       }
     }
   }, [currentSrc, cleanDomain, candidateIdx, candidateUrls.length, onLoad]);
@@ -312,6 +329,7 @@ export const CopoBrandLogo: React.FC<CopoBrandLogoProps> = ({
           key={currentSrc}
           src={currentSrc}
           alt={displayName}
+          crossOrigin={currentSrc.startsWith("/api/") ? "anonymous" : undefined}
           loading={loading === "lazy" ? "eager" : loading}
           fetchPriority={fetchPriority}
           decoding="sync"
@@ -321,7 +339,11 @@ export const CopoBrandLogo: React.FC<CopoBrandLogoProps> = ({
           referrerPolicy={/^https?:\/\//i.test(currentSrc) ? "no-referrer" : undefined}
           onLoad={(e) => {
             const img = e.currentTarget;
-            if (!currentSrc || !isAcceptableLogoDimensions(img.naturalWidth, img.naturalHeight, currentSrc)) {
+            if (
+              !currentSrc ||
+              !isAcceptableLogoDimensions(img.naturalWidth, img.naturalHeight, currentSrc) ||
+              checkImageIsVisuallyBlank(img, currentSrc)
+            ) {
               if (currentSrc) failedUrlsRef.current.add(currentSrc);
               setCandidateIdx((prev) => {
                 const next = prev + 1;
@@ -352,6 +374,13 @@ export const CopoBrandLogo: React.FC<CopoBrandLogoProps> = ({
           }}
         />
       ) : null}
+      {/* Subtle shimmer while active logo candidate is fetching (never a dead stark blank white tile) */}
+      {!hasVisibleLogo && !showLetterFallback && (
+        <div
+          className="absolute inset-0 bg-gradient-to-br from-zinc-100 via-zinc-200/80 to-zinc-100 animate-pulse z-0 pointer-events-none"
+          aria-hidden="true"
+        />
+      )}
       {/* Crisp brand initial fallback ONLY when every real logo candidate has genuinely failed — NEVER flash a fake letter while loading */}
       {showLetterFallback && (
         <div className="absolute inset-0 flex items-center justify-center z-0">

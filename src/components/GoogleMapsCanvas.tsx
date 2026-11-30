@@ -260,8 +260,15 @@ export const GoogleMapsCanvas: React.FC<GoogleMapsCanvasProps> = ({
           {/* Yellow Street View Pegman character */}
           <button
             id="btn-pegman"
-            className="w-10 h-10 flex items-center justify-center bg-white hover:bg-amber-50 transition-colors"
-            title="Browse Street View images"
+            type="button"
+            onClick={() => {
+              const [lat, lng] = sanitizeLatLng(selectedPlace?.lat, selectedPlace?.lng, 31.7921646, 34.635408);
+              const streetViewUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${encodeURIComponent(`${lat},${lng}`)}`;
+              window.open(streetViewUrl, "_blank", "noopener,noreferrer");
+            }}
+            className="w-10 h-10 flex items-center justify-center bg-white hover:bg-amber-50 transition-colors cursor-pointer"
+            title="Open Street View"
+            aria-label="Open Street View"
           >
             <div className="w-4 h-6 bg-[#fbbc04] rounded-t-full border border-amber-600 flex flex-col items-center justify-between p-0.5 shadow-sm">
               <div className="w-1.5 h-1.5 rounded-full bg-amber-800" />
@@ -271,20 +278,14 @@ export const GoogleMapsCanvas: React.FC<GoogleMapsCanvasProps> = ({
         </div>
       </div>
 
-      {/* 5. Google Maps Bottom Legal / Attribution bar matching screenshot */}
+      {/* 5. Map Attribution Bar */}
       <div
         id="google-maps-attribution-bar"
         className="absolute bottom-0 right-0 left-0 z-10 bg-white/70 backdrop-blur-xs text-[10px] text-[#5f6368] px-3 py-0.5 flex items-center justify-end gap-3 pointer-events-auto border-t border-gray-200/50"
       >
-        <span className="truncate">Map data ©2026 GeoBasis-DE/BKG (©2009), Google</span>
-        <span className="hidden sm:inline">Belgium</span>
-        <a href="#terms" className="hover:underline">Terms</a>
-        <a href="#privacy" className="hover:underline">Privacy</a>
-        <a href="#feedback" className="hover:underline hidden md:inline">Send Product Feedback</a>
-        <div className="flex items-center gap-1 border-l border-gray-400 pl-2">
-          <span>50 m</span>
-          <div className="w-8 h-1 bg-gray-600" />
-        </div>
+        <span className="truncate">Map data ©2026 Yoouz / OpenStreetMap</span>
+        <a href="/terms" className="hover:underline">Terms</a>
+        <a href="/privacy" className="hover:underline">Privacy</a>
       </div>
     </div>
   );

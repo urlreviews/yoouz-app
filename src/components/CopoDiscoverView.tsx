@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { VideoReview, VideoAuthor, UserProfile } from "../types";
 import {
   Search,
@@ -50,6 +50,21 @@ export const CopoDiscoverView: React.FC<CopoDiscoverViewProps> = ({
   const [query, setQuery] = useState(initialQuery);
   const [fetchedDbUsers, setFetchedDbUsers] = useState<any[]>([]);
   const [profileSyncTick, setProfileSyncTick] = useState<number>(0);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+
+  const handleSearchAction = () => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      searchInputRef.current?.focus();
+      return;
+    }
+    if (displayedReviewers.length === 1) {
+      onOpenCreator(displayedReviewers[0].author);
+      return;
+    }
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   // Instantly re-render when local or global user profile updates occur (e.g. location changed to Brooklyn)
   useEffect(() => {
@@ -530,16 +545,26 @@ export const CopoDiscoverView: React.FC<CopoDiscoverViewProps> = ({
                 <Search className="h-4.5 w-4.5 text-zinc-400 group-focus-within:text-white transition-colors" />
               </div>
               <input
+                ref={searchInputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleSearchAction();
+                  }
+                }}
                 placeholder={t("discover.searchPlaceholder", "Search reviewer by name or handle...")}
                 className="block w-full pl-12 pr-28 py-3.5 rounded-full text-[14px] bg-transparent focus:outline-none placeholder:text-zinc-500 text-white"
               />
               {query && (
                 <button
                   type="button"
-                  onClick={() => setQuery("")}
+                  onClick={() => {
+                    setQuery("");
+                    searchInputRef.current?.focus();
+                  }}
                   className="absolute inset-y-0 right-24 flex items-center text-zinc-400 hover:text-white transition-colors cursor-pointer"
                   title="Clear search query"
                   aria-label="Clear search query"
@@ -550,6 +575,7 @@ export const CopoDiscoverView: React.FC<CopoDiscoverViewProps> = ({
               <div className="absolute inset-y-0 right-1.5 flex items-center">
                 <button
                   type="button"
+                  onClick={handleSearchAction}
                   className="h-9 px-5 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
                 >
                   {t("discover.searchAction", "Search")}
@@ -560,7 +586,7 @@ export const CopoDiscoverView: React.FC<CopoDiscoverViewProps> = ({
         )}
 
         {/* Reviewers List (Always visible on load so Discover never shows an empty black void) */}
-        <div className="w-full text-left animate-in fade-in slide-in-from-bottom-2 duration-300">
+        <div ref={resultsRef} className="w-full text-left animate-in fade-in slide-in-from-bottom-2 duration-300">
           <div className="flex items-center justify-between text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-3.5 px-1">
             <span className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-zinc-300" />

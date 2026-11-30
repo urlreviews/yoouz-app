@@ -406,6 +406,57 @@ export function checkImageNeedsDarkContrast(img: HTMLImageElement, srcKey?: stri
   }
 }
 
+const VISUALLY_BLANK_CACHE = new Map<string, boolean>();
+
+/**
+ * Inspects a loaded HTMLImageElement on a tiny offscreen canvas to detect if it is
+ * visually empty (100% transparent or >99.4% pure solid white with no visible brand mark).
+ * Prevents business profile logo tiles from ever rendering as an empty white square.
+ */
+export function checkImageIsVisuallyBlank(img: HTMLImageElement, srcKey?: string): boolean {
+  const key = srcKey || img.currentSrc || img.src || "";
+  if (key && VISUALLY_BLANK_CACHE.has(key)) {
+    return VISUALLY_BLANK_CACHE.get(key)!;
+  }
+  try {
+    const w = 48;
+    const h = 48;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const totalPixels = w * h;
+    let opaqueCount = 0;
+    let nonWhiteOpaqueCount = 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const a = data[i + 3];
+      if (a >= 35) {
+        opaqueCount++;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (r < 245 || g < 245 || b < 245) {
+          nonWhiteOpaqueCount++;
+        }
+      }
+    }
+
+    // Blank if essentially 0 opaque pixels OR solid opaque pure white (>99.4% white, no transparency)
+    const isAllTransparent = opaqueCount < Math.max(4, totalPixels * 0.002);
+    const isSolidBlankWhite = opaqueCount > totalPixels * 0.92 && nonWhiteOpaqueCount < totalPixels * 0.006;
+    const isBlank = isAllTransparent || isSolidBlankWhite;
+    if (key) VISUALLY_BLANK_CACHE.set(key, isBlank);
+    return isBlank;
+  } catch {
+    return false;
+  }
+}
+
 export const YOOUZ_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 24 24" fill="none">
   <rect width="24" height="24" rx="6" fill="#09090b"/>
   <rect x="0.5" y="0.5" width="23" height="23" rx="5.5" stroke="rgba(255, 255, 255, 0.18)" stroke-width="0.8"/>
