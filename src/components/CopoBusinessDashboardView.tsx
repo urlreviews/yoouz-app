@@ -5,6 +5,7 @@ import { CopoNotificationSettingsModal } from './CopoNotificationSettingsModal';
 import { CopoTestEmbedView } from "./CopoTestEmbedView";
 import { getDisplayViews, getPlaceSlug, getSafeAvatarUrl, resolveSafeAuthor, extractCleanDomain } from '../utils/placeUtils';
 import { toSafeHttpUrl } from '../utils/urlSafety';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { generateGoogleLetterAvatarSvg } from '../lib/avatar';
 import { CopoBusinessAuthLanding } from './CopoBusinessAuthLanding';
 import { CopoMessagesView } from './CopoMessagesView';
@@ -2473,7 +2474,7 @@ ${jsonLd}
       return;
     }
     const snippet = getEmbedCode();
-    navigator.clipboard.writeText(snippet);
+    void copyTextToClipboard(snippet);
     setIsCodeCopied(true);
     setTimeout(() => setIsCodeCopied(false), 2500);
   };
@@ -2510,9 +2511,9 @@ ${jsonLd}
     const directUrl = typeof window !== 'undefined' && !window.location.hostname.includes('yoouz.com')
       ? `${window.location.origin}/reviews/${encodeURIComponent(slug)}?record=true`
       : `https://www.yoouz.com/reviews/${encodeURIComponent(slug)}?record=true`;
-    navigator.clipboard.writeText(directUrl);
+    void copyTextToClipboard(directUrl);
     setIsDirectReviewLinkCopied(true);
-    setTimeout(() => setIsDirectReviewLinkCopied(false), 2500);
+    setTimeout(() => setIsDirectReviewLinkCopied(false), 2515);
   };
 
   // Compute displayable videos for Widget Preview and Website Embed
@@ -4651,7 +4652,7 @@ ${jsonLd}
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard.writeText(qrDirectReviewUrl);
+                            void copyTextToClipboard(qrDirectReviewUrl);
                             setQrLinkCopied(true);
                             setTimeout(() => setQrLinkCopied(false), 2500);
                           }}

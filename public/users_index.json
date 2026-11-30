@@ -1,28 +1,5 @@
 [
   {
-    "id": "anon_mx3csdks_qeq8gx",
-    "uid": "anon_mx3csdks_qeq8gx",
-    "userId": "anon_mx3csdks_qeq8gx",
-    "email": "",
-    "name": "U/636NQD",
-    "username": "U/636NQD",
-    "handle": "@U/636NQD",
-    "avatar": "",
-    "banner": "",
-    "bio": "",
-    "role": "user",
-    "isAnonymous": true,
-    "passkeyProtected": false,
-    "yoouzPhotoUser": true,
-    "scratchVersion": 6,
-    "linkedProviders": [],
-    "isVerified": false,
-    "isNewUser": false,
-    "memberSince": "Nov 2026",
-    "createdAt": "2026-11-30T14:18:25.085Z",
-    "updatedAt": "2026-11-30T14:18:25.085Z"
-  },
-  {
     "id": "anon_mx3croh8_kd2fsx",
     "uid": "anon_mx3croh8_kd2fsx",
     "userId": "anon_mx3croh8_kd2fsx",
@@ -43,7 +20,9 @@
     "isNewUser": false,
     "memberSince": "Nov 2026",
     "createdAt": "2026-11-30T14:17:52.575Z",
-    "updatedAt": "2026-11-30T14:17:52.576Z"
+    "updatedAt": "2026-11-30T14:17:52.576Z",
+    "status": "verified",
+    "isRegisteredAccount": true
   },
   {
     "id": "anon_mwt4cm95_hy7802",

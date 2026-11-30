@@ -328,16 +328,20 @@ export const CopoCommentsDrawer: React.FC<CopoCommentsDrawerProps> = ({
     setLightboxState(null);
   }, [video?.id]);
 
-  // Close on Escape key
+  // Close lightbox first, otherwise close comments drawer on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (lightboxState) {
+          setLightboxState(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [onClose, lightboxState]);
 
   // Focus input when replying
   useEffect(() => {

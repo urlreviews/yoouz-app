@@ -156,6 +156,7 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
   const [reporterEmail, setReporterEmail] = useState<string>(currentUser?.email || "");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string>("");
   const [reportReferenceId, setReportReferenceId] = useState<string>("");
 
   const handleClose = () => {
@@ -164,6 +165,7 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
     setAdditionalDetails("");
     setIsSubmitted(false);
     setIsSubmitting(false);
+    setSubmitError("");
     setReportReferenceId("");
     onClose();
   };
@@ -203,6 +205,7 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
     if (!selectedCategory) return;
 
     setIsSubmitting(true);
+    setSubmitError("");
 
     const holderName = target.author?.name || target.video?.author?.name || "Unknown Creator";
     const holderHandle = target.author?.handle || target.video?.author?.handle || target.video?.author?.name || "unknown";
@@ -233,8 +236,6 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
       timestamp: new Date().toISOString()
     };
 
-    console.info("Dispatching automated report to support@yoouz.com:", reportPayload);
-
     try {
       const resp = await fetch("/api/reports", {
         method: "POST",
@@ -242,26 +243,31 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
         body: JSON.stringify(reportPayload)
       });
       const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data?.error || "We could not submit your report right now. Please try again.");
+      }
       if (data?.reportId) {
         setReportReferenceId(data.reportId);
       }
-    } catch (apiErr) {
-      console.warn("Could not dispatch via /api/reports, falling back to local storage:", apiErr);
-    }
 
-    // Persist to local moderation storage log
-    try {
-      const existingReports = JSON.parse(localStorage.getItem("yoouz_submitted_reports") || "[]");
-      existingReports.push(reportPayload);
-      localStorage.setItem("yoouz_submitted_reports", JSON.stringify(existingReports));
-    } catch (err) {
-      console.warn("Could not write report to local cache", err);
-    }
+      // Persist to local moderation storage log
+      try {
+        const existingReports = JSON.parse(localStorage.getItem("yoouz_submitted_reports") || "[]");
+        if (Array.isArray(existingReports)) {
+          existingReports.push(reportPayload);
+          localStorage.setItem("yoouz_submitted_reports", JSON.stringify(existingReports));
+        }
+      } catch (err) {
+        console.warn("Could not write report to local cache", err);
+      }
 
-    setTimeout(() => {
       setIsSubmitting(false);
       setIsSubmitted(true);
-    }, 400);
+    } catch (apiErr: any) {
+      console.warn("Report submission failed:", apiErr);
+      setIsSubmitting(false);
+      setSubmitError(apiErr?.message || "We could not submit your report right now. Please try again.");
+    }
   };
 
   const getMailtoUrl = () => {
@@ -372,6 +378,8 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
                     className="w-10 h-10 rounded-full object-cover shrink-0 border border-white/[0.1]"
                     onError={(e) => {
                       const tgt = e.currentTarget as HTMLImageElement;
+                      if (tgt.dataset.fallbackApplied) return;
+                      tgt.dataset.fallbackApplied = "1";
                       tgt.src = getSafeAvatarUrl(null, target.author?.name, target.author?.handle);
                     }}
                   />
@@ -509,6 +517,18 @@ export const CopoReportModal: React.FC<CopoReportModalProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {submitError && (
+                    <div className="p-3 rounded-2xl bg-red-500/10 border border-red-500/25 text-xs text-red-200 flex flex-col gap-1.5">
+                      <span>{submitError}</span>
+                      <a
+                        href={getMailtoUrl()}
+                        className="underline text-white hover:text-zinc-200 font-medium w-fit"
+                      >
+                        Email support@yoouz.com directly
+                      </a>
+                    </div>
+                  )}
 
                   {/* Action Buttons */}
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.08]">

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Copy, Check, ExternalLink, ArrowLeft, Monitor, Smartphone, Maximize2, Sparkles, Code } from "lucide-react";
 import { Place, VideoReview } from "../types";
 import { getPlaceSlug } from "../utils/placeUtils";
+import { copyTextToClipboard } from "../utils/clipboard";
 
 interface CopoTestEmbedViewProps {
   places: Place[];
@@ -93,7 +94,7 @@ export const CopoTestEmbedView: React.FC<CopoTestEmbedViewProps> = ({
 </div>`;
 
   const handleCopyCode = () => {
-    navigator.clipboard.writeText(fullEmbedSnippet);
+    void copyTextToClipboard(fullEmbedSnippet);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 2000);
   };

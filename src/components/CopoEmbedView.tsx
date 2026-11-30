@@ -764,8 +764,10 @@ export const CopoEmbedView: React.FC<CopoEmbedViewProps> = ({
                 alt={`${displayBusinessName} photo review by ${safeAuthor.name}`}
                 className="w-full h-full object-cover"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src =
-                    "https://rev1.b-cdn.net/banners/yoouz_brand_banner.jpg";
+                  const img = e.currentTarget as HTMLImageElement;
+                  if (img.dataset.fallbackApplied) return;
+                  img.dataset.fallbackApplied = "1";
+                  img.src = "https://rev1.b-cdn.net/banners/yoouz_brand_banner.jpg";
                 }}
               />
 

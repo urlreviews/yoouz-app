@@ -103,6 +103,7 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
   const [moreDeletionReason, setMoreDeletionReason] = useState("I no longer use this account");
   const [moreDeletionNotes, setMoreDeletionNotes] = useState("");
   const [isSubmittingMoreDeletion, setIsSubmittingMoreDeletion] = useState(false);
+  const [moreDeletionError, setMoreDeletionError] = useState("");
   const [moreDeletionSuccessToast, setMoreDeletionSuccessToast] = useState(false);
 
   // Contact Support Form State
@@ -257,13 +258,16 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
       };
 
       // Automatically deliver to support@yoouz.com inbox
-      await fetch("/api/contact", {
+      const resp = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(contactPayload)
-      }).catch((err) => {
-        console.warn("API contact delivery attempt finished:", err);
       });
+
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData?.error || "Unable to send your message right now. Please try again.");
+      }
 
       setSubmitSuccess(true);
       setContactDomain("");
@@ -271,7 +275,7 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
       setAttachedFiles([]);
     } catch (err: any) {
       console.error("Error saving contact request: ", err);
-      setSubmitError("Failed to submit request. Please try again.");
+      setSubmitError(err?.message || "Failed to submit request. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -1730,10 +1734,19 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
               </div>
             </div>
 
+            {moreDeletionError && (
+              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2">
+                {moreDeletionError}
+              </p>
+            )}
+
             <div className="flex gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setIsMoreDeletionModalOpen(false)}
+                onClick={() => {
+                  setMoreDeletionError("");
+                  setIsMoreDeletionModalOpen(false);
+                }}
                 disabled={isSubmittingMoreDeletion}
                 className="flex-1 py-2.5 rounded-full border border-white/[0.1] bg-white/[0.04] text-xs font-semibold text-zinc-300 hover:bg-white/[0.09] hover:text-white transition-colors cursor-pointer"
               >
@@ -1743,9 +1756,11 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
                 type="button"
                 onClick={async () => {
                   setIsSubmittingMoreDeletion(true);
+                  setMoreDeletionError("");
                   try {
-                    await fetch("/api/account/deletion-request", {
+                    const resp = await fetch("/api/account/deletion-request", {
                       method: "POST",
+                      credentials: "include",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         userId: currentUser?.uid || currentUser?.id || "Unknown ID",
@@ -1755,13 +1770,18 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
                         details: moreDeletionNotes.trim()
                       })
                     });
-                  } catch (e) {
-                    console.error("Deletion request error:", e);
-                  } finally {
-                    setIsSubmittingMoreDeletion(false);
+                    if (!resp.ok) {
+                      const errData = await resp.json().catch(() => ({}));
+                      throw new Error(errData?.error || "Could not submit your deletion request. Please try again.");
+                    }
                     setIsMoreDeletionModalOpen(false);
                     setMoreDeletionSuccessToast(true);
                     setTimeout(() => setMoreDeletionSuccessToast(false), 5000);
+                  } catch (e: any) {
+                    console.error("Deletion request error:", e);
+                    setMoreDeletionError(e?.message || "Could not submit your deletion request. Please try again.");
+                  } finally {
+                    setIsSubmittingMoreDeletion(false);
                   }
                 }}
                 disabled={isSubmittingMoreDeletion}

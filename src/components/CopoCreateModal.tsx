@@ -109,6 +109,21 @@ export const CopoCreateModal: React.FC<CopoCreateModalProps> = ({
   const preUploadAbortRef = useRef<AbortController | null>(null);
   const preUploadPromiseRef = useRef<Promise<{ photoUrl: string; reviewId: string } | null> | null>(null);
   const lastConsumedInitialFileRef = useRef<File | null>(null);
+  const capturedPhotoUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    capturedPhotoUrlRef.current = capturedPhotoUrl;
+  }, [capturedPhotoUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (capturedPhotoUrlRef.current) {
+        try {
+          URL.revokeObjectURL(capturedPhotoUrlRef.current);
+        } catch {}
+      }
+    };
+  }, []);
 
   // Track viewport size cleanly
   useEffect(() => {
@@ -518,7 +533,7 @@ export const CopoCreateModal: React.FC<CopoCreateModalProps> = ({
       }
       if (!activeAuthUser) {
         try {
-          const anonRes = await fetch("/api/auth/anonymous", { method: "POST" });
+          const anonRes = await fetch("/api/auth/anonymous", { method: "POST", credentials: "include" });
           if (anonRes.ok) {
             const anonData = await anonRes.json();
             if (anonData?.user) {

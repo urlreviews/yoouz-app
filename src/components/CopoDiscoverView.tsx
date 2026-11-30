@@ -618,6 +618,8 @@ export const CopoDiscoverView: React.FC<CopoDiscoverViewProps> = ({
                           referrerPolicy="no-referrer"
                           onError={(e) => {
                             const target = e.currentTarget as HTMLImageElement;
+                            if (target.dataset.fallbackApplied) return;
+                            target.dataset.fallbackApplied = "1";
                             target.src = getSafeAvatarUrl(null, reviewer.author.name, reviewer.author.handle);
                           }}
                         />

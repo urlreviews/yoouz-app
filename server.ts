@@ -6778,6 +6778,7 @@ async function startServer() {
 
   app.use("/api/storage/delete-file", requireAdminAuthMiddleware);
   app.use("/api/business/reset-account", requireAdminAuthMiddleware);
+  app.use("/api/business/delete-image", requireAdminAuthMiddleware);
 
   const ALLOWED_NOSQL_COLLECTIONS = new Set([
     "users",
@@ -28091,16 +28092,28 @@ app.post("/api/videos/save-review", async (req, res) => {
       const folder = isBanner ? "banners" : "avatars";
       const prefix = isBanner ? "banner" : "avatar";
 
+      const ALLOWED_USER_IMAGE_MIMES = new Set([
+        'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/heic', 'image/heif'
+      ]);
       const detectedMime = imageBase64.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/)?.[1]?.toLowerCase() || (typeof mimeType === 'string' ? mimeType.toLowerCase() : 'image/jpeg');
+      if (!ALLOWED_USER_IMAGE_MIMES.has(detectedMime)) {
+        return res.status(400).json({ error: "Unsupported image format. Please upload a PNG, JPG, WEBP, GIF, or AVIF image." });
+      }
       const base64Data = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
       const rawBuffer = Buffer.from(base64Data, 'base64');
+      if (!rawBuffer.length || rawBuffer.length > 15 * 1024 * 1024) {
+        return res.status(413).json({ error: "Image exceeds the 15 MB size limit." });
+      }
 
-      // Normalize via sharp: auto EXIF-rotate, strip private EXIF/GPS metadata, preserve crisp 2K Retina quality
-      let buffer = rawBuffer;
+      // Normalize via sharp: validate genuine image bytes, auto EXIF-rotate, strip private EXIF/GPS metadata, preserve crisp 2K Retina quality
+      let buffer: Buffer;
       let finalMime = detectedMime;
-      let ext = finalMime.includes('png') ? '.png' : finalMime.includes('webp') ? '.webp' : '.jpg';
+      let ext = '.jpg';
       try {
         const meta = await sharp(rawBuffer).metadata();
+        if (!meta.width || !meta.height) {
+          return res.status(400).json({ error: "Invalid image dimensions." });
+        }
         if (isBanner) {
           buffer = await sharp(rawBuffer)
             .rotate()
@@ -28127,7 +28140,8 @@ app.post("/api/videos/save-review", async (req, res) => {
           ext = '.jpg';
         }
       } catch (sharpErr) {
-        console.warn("User upload sharp fallback to original buffer:", sharpErr);
+        console.warn("Rejected invalid user image upload:", sharpErr);
+        return res.status(400).json({ error: "Invalid or corrupted image file." });
       }
 
       const cleanUserId = (userId || 'user').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -29611,52 +29625,57 @@ app.post("/api/videos/save-review", async (req, res) => {
         return res.status(400).json({ error: "Missing image data." });
       }
 
-      // If a previous custom asset was in use, immediately purge it from Bunny CDN Storage and local disk
-      if (previousUrl && typeof previousUrl === 'string') {
+      // Only purge a previous Bunny CDN asset when requested by an authenticated admin session
+      const uploadAuthHeader = String(req.headers.authorization || "");
+      const uploadAdminToken = uploadAuthHeader.startsWith("Bearer ") ? uploadAuthHeader.slice(7).trim() : "";
+      if (previousUrl && typeof previousUrl === 'string' && verifyAdminBearerToken(uploadAdminToken)) {
         purgeBunnyAsset(previousUrl).catch(e => console.warn("Could not purge previous asset:", e));
       }
 
+      const ALLOWED_BUSINESS_IMAGE_MIMES = new Set([
+        'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/heic', 'image/heif', 'image/svg+xml'
+      ]);
       const detectedMime = imageBase64.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/)?.[1]?.toLowerCase() || (typeof mimeType === 'string' ? mimeType.toLowerCase() : (imageType === 'logo' ? 'image/png' : 'image/jpeg'));
+      if (!ALLOWED_BUSINESS_IMAGE_MIMES.has(detectedMime) || (detectedMime === 'image/svg+xml' && imageType !== 'logo')) {
+        return res.status(400).json({ error: "Unsupported image format." });
+      }
+
       const base64Data = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');
       const rawBuffer = Buffer.from(base64Data, 'base64');
+      if (!rawBuffer.length || rawBuffer.length > 15 * 1024 * 1024) {
+        return res.status(413).json({ error: "Image exceeds the 15 MB size limit." });
+      }
 
-      let buffer = rawBuffer;
-      let finalMime = detectedMime;
-      let ext = detectedMime.includes('svg') ? '.svg' : detectedMime.includes('png') ? '.png' : detectedMime.includes('webp') ? '.webp' : '.jpg';
+      let buffer: Buffer;
+      let finalMime: string;
+      let ext: string;
 
-      if (imageType === 'logo' && detectedMime.includes('svg')) {
-        // Preserve crisp infinite-resolution vector SVG logos while stripping any unsafe script tags
-        const cleanSvg = rawBuffer
-          .toString('utf8')
-          .replace(/<script[\s\S]*?<\/script>/gi, '')
-          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-        buffer = Buffer.from(cleanSvg, 'utf8');
-        finalMime = 'image/svg+xml';
-        ext = '.svg';
-      } else {
-        try {
-          if (imageType === 'logo') {
-            // Lossless 1024px PNG preserves sharp brand typography & full transparency on Retina displays
-            buffer = await sharp(rawBuffer)
-              .rotate()
-              .resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true, kernel: sharp.kernel.lanczos3 })
-              .png({ compressionLevel: 6, adaptiveFiltering: true })
-              .toBuffer();
-            finalMime = 'image/png';
-            ext = '.png';
-          } else {
-            // Crisp 2K Retina progressive JPEG for hero business banners
-            buffer = await sharp(rawBuffer)
-              .rotate()
-              .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true, kernel: sharp.kernel.lanczos3 })
-              .jpeg({ quality: 92, progressive: true, chromaSubsampling: '4:4:4' })
-              .toBuffer();
-            finalMime = 'image/jpeg';
-            ext = '.jpg';
-          }
-        } catch (sharpErr) {
-          console.warn("Business upload sharp fallback to original buffer:", sharpErr);
+      try {
+        if (imageType === 'logo') {
+          // Rasterize all logos (including vector SVGs at 300 DPI) into crisp lossless 1024px PNG
+          // to preserve brand transparency while eliminating any SVG script/XSS attack surface
+          const sharpInput = detectedMime === 'image/svg+xml'
+            ? sharp(rawBuffer, { density: 300 })
+            : sharp(rawBuffer).rotate();
+          buffer = await sharpInput
+            .resize({ width: 1024, height: 1024, fit: 'inside', withoutEnlargement: true, kernel: sharp.kernel.lanczos3 })
+            .png({ compressionLevel: 6, adaptiveFiltering: true })
+            .toBuffer();
+          finalMime = 'image/png';
+          ext = '.png';
+        } else {
+          // Crisp 2K Retina progressive JPEG for hero business banners
+          buffer = await sharp(rawBuffer)
+            .rotate()
+            .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true, kernel: sharp.kernel.lanczos3 })
+            .jpeg({ quality: 92, progressive: true, chromaSubsampling: '4:4:4' })
+            .toBuffer();
+          finalMime = 'image/jpeg';
+          ext = '.jpg';
         }
+      } catch (sharpErr) {
+        console.warn("Rejected invalid business image upload:", sharpErr);
+        return res.status(400).json({ error: "Invalid or corrupted image file." });
       }
 
       const cleanPlaceId = (placeId || 'yoouz.com').replace(/[^a-zA-Z0-9_.-]/g, '_');
@@ -46691,8 +46710,8 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
       : `
     <!-- Multilingual Alternate Links -->
     ${hreflangTags}
-    <link rel="apple-touch-icon" sizes="180x180" href="${meta.touchIcon || baseUrl + '/apple-touch-icon.png'}" />
-    <link rel="apple-touch-icon" href="${meta.touchIcon || baseUrl + '/apple-touch-icon.png'}" />
+    <link rel="apple-touch-icon" sizes="180x180" href="${escapeHtml(meta.touchIcon || baseUrl + '/apple-touch-icon.png')}" />
+    <link rel="apple-touch-icon" href="${escapeHtml(meta.touchIcon || baseUrl + '/apple-touch-icon.png')}" />
     <link rel="icon" type="image/png" sizes="48x48" href="${baseUrl}/favicon-48x48.png" />
     <link rel="icon" type="image/png" sizes="96x96" href="${baseUrl}/favicon-96x96.png" />
     <link rel="icon" type="image/png" sizes="144x144" href="${baseUrl}/favicon-144x144.png" />
@@ -46703,9 +46722,15 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
     <link rel="shortcut icon" href="${baseUrl}/favicon.ico" />`;
 
     if (!isNoIndexPage && meta.structuredData) {
+      const safeJsonLd = JSON.stringify(meta.structuredData)
+        .replace(/</g, "\\u003c")
+        .replace(/>/g, "\\u003e")
+        .replace(/&/g, "\\u0026")
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
       bottomHeadInject += `
       <script type="application/ld+json">
-        ${JSON.stringify(meta.structuredData)}
+        ${safeJsonLd}
       </script>
       `;
     }

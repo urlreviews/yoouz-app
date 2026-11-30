@@ -10,6 +10,7 @@ import { CopoLocationSearchBar } from "./CopoLocationSearchBar";
 import { CopoStarRating, getRoundedRating } from "./CopoStarRating";
 import { useLanguage } from "../i18n/LanguageContext";
 import { queryGoogleCseForUrl } from "../utils/googleCse";
+import { toSafeHttpUrl } from "../utils/urlSafety";
 
 interface CopoSearchViewProps {
   places: Place[];
@@ -1231,7 +1232,7 @@ export const CopoSearchView: React.FC<CopoSearchViewProps> = ({
                     const cleanDisplay = effectiveWeb.replace(/^(https?:\/\/)?(www\.)?/, "").replace(/\/$/, "");
                     return (
                       <a 
-                        href={effectiveWeb} 
+                        href={toSafeHttpUrl(effectiveWeb)} 
                         target="_blank" 
                         rel="noopener noreferrer" 
                         className="text-zinc-300 hover:text-white inline-flex items-center gap-1.5 font-medium text-xs sm:text-sm mt-0.5 mb-2 transition-colors cursor-pointer group no-underline"

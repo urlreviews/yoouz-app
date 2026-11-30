@@ -888,9 +888,9 @@ export function generateInvestorDeck(outputPath: string): Promise<string> {
         desc: 'Strict relational data model managing users, places, reviews, comments, and following social graphs. ACID transactional integrity prevents phantom reviews, duplicate ratings, or desynchronized metrics.'
       },
       {
-        title: 'Zero-Firebase Architectural Policy',
+        title: 'Independent Edge & PostgreSQL Architecture',
         badge: 'ENTERPRISE INDEPENDENCE',
-        desc: 'The entire infrastructure is 100% independent of Firebase and Google Cloud NoSQL lock-in. All persistence runs through clean PostgreSQL endpoints and custom edge video pipelines, ensuring full enterprise control.'
+        desc: 'The entire infrastructure runs with zero proprietary vendor lock-in. All persistence flows through clean PostgreSQL endpoints and custom Bunny.net edge media pipelines, ensuring full enterprise control.'
       }
     ];
 

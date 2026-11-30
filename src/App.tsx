@@ -191,6 +191,7 @@ export function App() {
       const existingId = !forceNew ? (currentUserRef.current?.id || currentUserRef.current?.uid || "") : "";
       const res = await fetch("/api/auth/anonymous", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ existingId, forceNew })
       });
@@ -2574,6 +2575,7 @@ export function App() {
               updateUserRegistry(profile);
               fetch('/api/user/reactivate-account', {
                 method: 'POST',
+                credentials: 'include',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: profile.id, email: profile.email, name: profile.name, handle: profile.handle })
               }).catch(() => {});
@@ -2726,6 +2728,7 @@ export function App() {
           unrecordDeactivatedUsersInLocalStorage(reactivateIds);
           fetch('/api/user/reactivate-account', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: profileObj.id, uid: user.uid, email: user.email, name: profileObj.name, handle: profileObj.handle })
           }).catch(() => {});
@@ -10011,6 +10014,7 @@ export function App() {
           unrecordDeactivatedUsersInLocalStorage(userIds);
           fetch('/api/user/reactivate-account', {
             method: 'POST',
+            credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id: anyUser.id || anyUser.uid, email: anyUser.email, name: anyUser.name, handle: anyUser.handle })
           }).catch(() => {});

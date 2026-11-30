@@ -847,6 +847,13 @@ export async function exportBrandedAdVideo(
             link.click();
             document.body.removeChild(link);
 
+            // Release the large HD video Blob URL from browser memory once download & preview settle
+            window.setTimeout(() => {
+              try {
+                URL.revokeObjectURL(blobUrl);
+              } catch {}
+            }, 60_000);
+
             onProgress?.({
               status: 'completed',
               progress: 100,

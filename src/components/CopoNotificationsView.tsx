@@ -138,13 +138,12 @@ export const CopoNotificationsView: React.FC<CopoNotificationsViewProps> = ({
     return p || DEFAULT_NOTIFICATION_PREFERENCES;
   }, [currentUser?.notificationSettings]);
 
-  // Filtered Notifications list
-  const filteredNotifications = useMemo(() => {
+  // Notifications permitted by user preferences (independent of active filter pill)
+  const prefFilteredNotifications = useMemo(() => {
     if (userPrefs?.enabled === false) {
       return [];
     }
     return notifications.filter((n) => {
-      // User preference toggles
       if (userPrefs) {
         if (n.type === "like" && userPrefs.likes === false) return false;
         if (n.type === "comment" && userPrefs.comments === false) return false;
@@ -154,7 +153,13 @@ export const CopoNotificationsView: React.FC<CopoNotificationsViewProps> = ({
         if (n.type === "review" && userPrefs.reviews === false) return false;
         if ((n.type === "repost" || n.type === "share") && (userPrefs.shares === false || (userPrefs.shares === undefined && userPrefs.bookmarks === false))) return false;
       }
+      return true;
+    });
+  }, [notifications, userPrefs]);
 
+  // Filtered Notifications list for the currently selected pill
+  const filteredNotifications = useMemo(() => {
+    return prefFilteredNotifications.filter((n) => {
       if (activeFilter === "unread") return !n.isRead;
       if (activeFilter === "messages") return n.type === "message";
       if (activeFilter === "likes") return n.type === "like";
@@ -164,13 +169,12 @@ export const CopoNotificationsView: React.FC<CopoNotificationsViewProps> = ({
       if (activeFilter === "bookmarks") return n.type === "bookmark";
       return true;
     });
-  }, [notifications, activeFilter, userPrefs]);
+  }, [prefFilteredNotifications, activeFilter]);
 
-  // Compute unread count
+  // Compute total unread count across all enabled notifications
   const unreadCount = useMemo(() => {
-    if (userPrefs?.enabled === false) return 0;
-    return filteredNotifications.filter((n) => !n.isRead).length;
-  }, [filteredNotifications, userPrefs]);
+    return prefFilteredNotifications.filter((n) => !n.isRead).length;
+  }, [prefFilteredNotifications]);
 
   // Render Category Filter Pills
   const filterPills: { label: string; value: FilterType; count?: number; icon: React.ReactNode }[] = [
@@ -658,7 +662,10 @@ export const CopoNotificationsView: React.FC<CopoNotificationsViewProps> = ({
                             className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border border-zinc-800/80 shadow-2xs hover:ring-2 hover:ring-white/40 transition-all"
                             referrerPolicy="no-referrer"
                             onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src = getSafeAvatarUrl(
+                              const img = e.currentTarget as HTMLImageElement;
+                              if (img.dataset.fallbackApplied) return;
+                              img.dataset.fallbackApplied = "1";
+                              img.src = getSafeAvatarUrl(
                                 null,
                                 notif.user.name,
                                 (notif.user as any).email || (notif.user as any).id || notif.user.name

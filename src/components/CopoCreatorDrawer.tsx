@@ -125,6 +125,7 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
   const [deletionReason, setDeletionReason] = useState("I no longer use this account");
   const [deletionNotes, setDeletionNotes] = useState("");
   const [isSubmittingDeletion, setIsSubmittingDeletion] = useState(false);
+  const [deletionSubmitError, setDeletionSubmitError] = useState("");
   const [deletionSuccessToast, setDeletionSuccessToast] = useState(false);
   const [videoToDeleteInDrawer, setVideoToDeleteInDrawer] = useState<VideoReview | null>(null);
   const [copiedNotification, setCopiedNotification] = useState("");
@@ -241,6 +242,7 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
     try {
       const res = await fetch("/api/auth/anonymous", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({})
       });
@@ -1459,11 +1461,24 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
 
             {isOwner && (
               <button
+                type="button"
                 onClick={() => setIsEditModalOpen(true)}
-                className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer rounded-full"
+                className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer rounded-full"
                 title={t("profile.changePhoto", "Change Photo")}
+                aria-label={t("profile.changePhoto", "Change Photo")}
               >
                 <Camera className="w-5 h-5" />
+              </button>
+            )}
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(true)}
+                className="sm:hidden absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-zinc-900 border border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95 z-10"
+                title={t("profile.changePhoto", "Change Photo")}
+                aria-label={t("profile.changePhoto", "Change Photo")}
+              >
+                <Camera className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
@@ -1942,10 +1957,19 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
               </div>
             </div>
 
+            {deletionSubmitError && (
+              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2">
+                {deletionSubmitError}
+              </p>
+            )}
+
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setIsDeletionRequestModalOpen(false)}
+                onClick={() => {
+                  setDeletionSubmitError("");
+                  setIsDeletionRequestModalOpen(false);
+                }}
                 disabled={isSubmittingDeletion}
                 className="flex-1 py-2.5 rounded-xl border border-zinc-800 text-xs font-bold text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
               >
@@ -1955,9 +1979,11 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                 type="button"
                 onClick={async () => {
                   setIsSubmittingDeletion(true);
+                  setDeletionSubmitError("");
                   try {
-                    await fetch("/api/account/deletion-request", {
+                    const resp = await fetch("/api/account/deletion-request", {
                       method: "POST",
+                      credentials: "include",
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         userId: author?.userId || author?.id || currentUser?.uid || currentUser?.id,
@@ -1967,13 +1993,18 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                         details: deletionNotes.trim()
                       })
                     });
-                  } catch (e) {
-                    console.error("Deletion request error:", e);
-                  } finally {
-                    setIsSubmittingDeletion(false);
+                    if (!resp.ok) {
+                      const errData = await resp.json().catch(() => ({}));
+                      throw new Error(errData?.error || "Could not submit your deletion request. Please try again.");
+                    }
                     setIsDeletionRequestModalOpen(false);
                     setDeletionSuccessToast(true);
                     setTimeout(() => setDeletionSuccessToast(false), 5000);
+                  } catch (e: any) {
+                    console.error("Deletion request error:", e);
+                    setDeletionSubmitError(e?.message || "Could not submit your deletion request. Please try again.");
+                  } finally {
+                    setIsSubmittingDeletion(false);
                   }
                 }}
                 disabled={isSubmittingDeletion}

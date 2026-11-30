@@ -63,6 +63,8 @@ import { KNOWN_BRAND_BANNERS, KNOWN_BRAND_LOGOS } from "../utils/logoUtils";
 import { CopoShareModal } from "./CopoShareModal";
 import { SEOTags } from "./SEOTags";
 import { triggerHaptic } from "../utils/haptics";
+import { toSafeHttpUrl } from "../utils/urlSafety";
+import { copyTextToClipboard } from "../utils/clipboard";
 import { useSwipeDownToDismiss } from "../hooks/useSwipeDownToDismiss";
 import { CopoStarRating, getRoundedRating } from "./CopoStarRating";
 import { useLanguage } from "../i18n/LanguageContext";
@@ -1772,7 +1774,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                 <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1 text-xs sm:text-[13px]">
                   {displayWebsiteClean && (
                     <a
-                      href={effectiveWebsite || `https://${displayWebsiteClean}`}
+                      href={toSafeHttpUrl(effectiveWebsite || `https://${displayWebsiteClean}`)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-zinc-400 hover:text-white inline-flex items-center gap-1.5 font-medium transition-colors cursor-pointer group no-underline min-w-0"
@@ -1946,9 +1948,9 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                 {hasGenuineWebsite && (
                   <a
                     id="btn-website-place"
-                    href={effectiveWebsite}
+                    href={toSafeHttpUrl(effectiveWebsite)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="flex flex-col items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
                     title={t("place.website", "Website")}
                   >
@@ -2304,9 +2306,9 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                 {/* Website */}
                 {hasGenuineWebsite && (
                   <a
-                    href={effectiveWebsite}
+                    href={toSafeHttpUrl(effectiveWebsite)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="px-4 py-3 flex items-center gap-3 hover:bg-white/[0.04] transition-colors group"
                   >
                     <Globe className="w-4 h-4 text-zinc-400 shrink-0" />
@@ -3222,7 +3224,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard.writeText(qrDirectReviewUrl);
+                          void copyTextToClipboard(qrDirectReviewUrl);
                           setQrLinkCopied(true);
                           setTimeout(() => setQrLinkCopied(false), 2500);
                         }}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 // Yoouz Share Modal - Authentic iOS/Android Dark Mode Share Sheet System
 import { createPortal } from "react-dom";
+import { copyTextToClipboard } from "../utils/clipboard";
 import {
   X,
   ArrowLeft,
@@ -552,25 +553,13 @@ export const CopoShareModal: React.FC<CopoShareModalProps> = ({
   const handleCopy = async () => {
     triggerHaptic("success");
     recordShareAction("copy_link");
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-      } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = shareUrl;
-        textArea.style.position = "fixed";
-        textArea.style.opacity = "0";
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textArea);
-      }
+    const ok = await copyTextToClipboard(shareUrl);
+    if (ok) {
       setCopied(true);
       setToastMessage(t("shareModal.copiedLink", "Link copied to clipboard!"));
       setTimeout(() => setCopied(false), 2500);
       setTimeout(() => setToastMessage(null), 3000);
-    } catch {
+    } else {
       setToastMessage(t("shareModal.copyError", "Failed to copy link"));
       setTimeout(() => setToastMessage(null), 3000);
     }
@@ -580,25 +569,13 @@ export const CopoShareModal: React.FC<CopoShareModalProps> = ({
   const handleCopyEmbed = async () => {
     triggerHaptic("success");
     recordShareAction("embed");
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(iframeEmbedCode);
-      } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = iframeEmbedCode;
-        textArea.style.position = "fixed";
-        textArea.style.opacity = "0";
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textArea);
-      }
+    const ok = await copyTextToClipboard(iframeEmbedCode);
+    if (ok) {
       setEmbedCopied(true);
       setToastMessage(t("shareModal.embedCopied", "HTML Embed code copied!"));
       setTimeout(() => setEmbedCopied(false), 2500);
       setTimeout(() => setToastMessage(null), 3000);
-    } catch {
+    } else {
       setToastMessage(t("shareModal.copyError", "Failed to copy embed code"));
       setTimeout(() => setToastMessage(null), 3000);
     }
@@ -952,8 +929,11 @@ export const CopoShareModal: React.FC<CopoShareModalProps> = ({
                           className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
                           onError={(e) => {
+                            const img = e.currentTarget as HTMLImageElement;
+                            if (img.dataset.fallbackApplied) return;
+                            img.dataset.fallbackApplied = "1";
                             const dynamicColor = getAvatarColor(title, propHandle || resolvedDomain || title).bg.replace('#', '');
-                            (e.currentTarget as HTMLImageElement).src = `/api/avatar?name=${encodeURIComponent(title)}&background=${dynamicColor}&color=fff&bold=true&size=128`;
+                            img.src = `/api/avatar?name=${encodeURIComponent(title)}&background=${dynamicColor}&color=fff&bold=true&size=128`;
                           }}
                         />
                       ) : (

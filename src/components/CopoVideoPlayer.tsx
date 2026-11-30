@@ -1247,14 +1247,25 @@ export const CopoVideoPlayer: React.FC<CopoVideoPlayerProps> = ({
                           (moreMenuVideo as any)?.uid === (activeUser.id || (activeUser as any).uid) ||
                           moreMenuVideo.author?.id === (activeUser.id || (activeUser as any).uid))) ||
                       isAuthorMatch(moreMenuVideo, activeUser) ||
-                      (typeof localStorage !== "undefined" &&
-                        localStorage.getItem("yoouz_local_created_reviews") &&
-                        JSON.parse(localStorage.getItem("yoouz_local_created_reviews") || "[]").some(
-                          (r: any) =>
-                            r &&
-                            r.id === moreMenuVideo.id &&
-                            (!r.userId || r.userId === activeUser.id || r.userId === activeUser.email || isAuthorMatch(r, activeUser))
-                        )))
+                      (() => {
+                        try {
+                          if (typeof localStorage === "undefined") return false;
+                          const rawLocal = localStorage.getItem("yoouz_local_created_reviews");
+                          if (!rawLocal) return false;
+                          const parsed = JSON.parse(rawLocal);
+                          return (
+                            Array.isArray(parsed) &&
+                            parsed.some(
+                              (r: any) =>
+                                r &&
+                                r.id === moreMenuVideo.id &&
+                                (!r.userId || r.userId === activeUser.id || r.userId === activeUser.email || isAuthorMatch(r, activeUser))
+                            )
+                          );
+                        } catch {
+                          return false;
+                        }
+                      })())
                 );
 
                 return isMyReview ? (

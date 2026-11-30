@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect, useCallback } from "react"
 import { VideoReview, Place, ReviewComment, UserProfile } from "../types";
 import { CopoVideoThumbnail } from "./CopoVideoThumbnail";
 import { adminFetch, getAdminToken, hasAdminToken, setAdminToken } from "../lib/adminAuth";
+import { copyTextToClipboard } from "../utils/clipboard";
 import {
   Shield,
   Video,
@@ -5189,7 +5190,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                               <a
                                 href={toSafeHttpUrl(websiteUrl)}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 hover:text-white mt-1 truncate max-w-full"
                               >
                                 <span className="truncate">{domain}</span>
@@ -5438,7 +5439,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                               <a
                                 href={toSafeHttpUrl(place.website || `https://${place.brandDomain}`)}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-xs font-mono text-zinc-300 hover:text-white mt-1 truncate max-w-full"
                               >
                                 <span className="truncate">{cleanDomain}</span>
@@ -7257,7 +7258,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                                 </span>
 
                                 {!isEditingThis && (
-                                  <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 transition-opacity">
+                                  <div className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100 flex items-center gap-1 transition-opacity">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -7783,7 +7784,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard.writeText(item.url);
+                          void copyTextToClipboard(item.url);
                           showToast(`Copied ${item.label} URL.`);
                         }}
                         className={`${ADMIN_BTN_SECONDARY} shrink-0 self-start sm:self-center`}
@@ -8261,7 +8262,7 @@ export const CopoAdminPanel: React.FC<CopoAdminPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          navigator.clipboard.writeText(JSON.stringify(selectedItemJsonModal.item, null, 2));
+                          void copyTextToClipboard(JSON.stringify(selectedItemJsonModal.item, null, 2));
                           showToast("JSON copied to clipboard.");
                         }}
                         className={ADMIN_BTN_SECONDARY}
