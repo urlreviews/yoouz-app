@@ -5799,10 +5799,40 @@ async function startServer() {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const isProd = process.env.NODE_ENV === "production";
 
-  // Canonical Apex-to-WWW Permanent 301 Wildcard Redirect (preserves full path & query for /robots.txt, /sitemap.xml, /llms.txt, /reviews/*)
+  // Canonical Apex-to-WWW Permanent 301 Wildcard Redirect
+  // CRITICAL: Never redirect /robots.txt or AI/crawler discovery files from apex -> www!
+  // Under RFC 9309, each hostname has its own robots.txt; redirecting /robots.txt behind a shared
+  // BunnyCDN Pull Zone caused Bunny to cache the 301 under "/robots.txt" and serve an infinite
+  // redirect loop on www.yoouz.com/robots.txt (causing OpenAI/ChatGPT to abort fetching yoouz.com).
+  // For all other paths, send strict no-store + Vary: Host so CDNs never cache an apex 301 onto www.
+  const APEX_DIRECT_CRAWLER_PATHS = new Set([
+    "/robots.txt",
+    "/llms.txt",
+    "/llms-full.txt",
+    "/ai.txt",
+    "/aeo.json",
+    "/openapi.json",
+    "/sitemap.xml",
+    "/sitemap-index.xml",
+    "/image-sitemap.xml",
+    "/sitemap-images.xml",
+    "/feed.xml",
+    "/yoouz-indexnow-key-2026.txt",
+    "/c0e81c9a89d749969248231ab3f480da.txt",
+    "/yoouz_instant_indexing_v1.txt"
+  ]);
   app.use((req, res, next) => {
     const rawHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
     if (rawHost === "yoouz.com") {
+      const reqPathLower = String(req.path || "/").toLowerCase();
+      if (APEX_DIRECT_CRAWLER_PATHS.has(reqPathLower) || reqPathLower.startsWith("/.well-known/")) {
+        return next();
+      }
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0");
+      res.setHeader("CDN-Cache-Control", "no-store");
+      res.setHeader("Pragma", "no-cache");
+      res.setHeader("Expires", "0");
+      res.setHeader("Vary", "Host");
       return res.redirect(301, `https://www.yoouz.com${req.originalUrl || "/"}`);
     }
     next();
@@ -14242,7 +14272,7 @@ app.get('/api/admin/notifications', async (_req, res) => {
   }
 });
 
-// Admin Edge & Cache Purge
+// Admin Edge & Cache Purge (purges local caches + BunnyCDN edge cache for robots.txt & AI discovery endpoints if BUNNY_API_KEY is configured)
 app.post('/api/admin/cdn/purge', express.json(), async (_req, res) => {
   try {
     if (typeof feedCache !== "undefined" && feedCache) {
@@ -14251,8 +14281,30 @@ app.post('/api/admin/cdn/purge', express.json(), async (_req, res) => {
     if (typeof placesApiCache !== "undefined" && placesApiCache) {
       placesApiCache.ts = 0;
     }
+    const bunnyAccountKey = process.env.BUNNY_API_KEY || process.env.BUNNY_ACCOUNT_API_KEY || "";
+    const edgePurgeResults: Array<{ url: string; status: number }> = [];
+    if (bunnyAccountKey) {
+      const criticalUrls = [
+        "https://www.yoouz.com/robots.txt",
+        "https://yoouz.com/robots.txt",
+        "https://www.yoouz.com/llms.txt",
+        "https://www.yoouz.com/llms-full.txt",
+        "https://www.yoouz.com/sitemap.xml",
+        "https://www.yoouz.com/"
+      ];
+      await Promise.allSettled(
+        criticalUrls.map(async (u) => {
+          const r = await fetch(`https://api.bunny.net/purge?url=${encodeURIComponent(u)}`, {
+            method: "POST",
+            headers: { AccessKey: bunnyAccountKey },
+            signal: AbortSignal.timeout(8000)
+          });
+          edgePurgeResults.push({ url: u, status: r.status });
+        })
+      );
+    }
     broadcastSseEvent({ type: "cache_purged", timestamp: Date.now() });
-    res.json({ success: true, purgedAt: new Date().toISOString() });
+    res.json({ success: true, purgedAt: new Date().toISOString(), edgePurgeResults });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -18231,13 +18283,19 @@ app.post('/api/agencies/request-upgrade', express.json(), async (req, res) => {
   });
 
   // SEO Robots.txt (Welcomes all big and small AI models, search crawlers, and RAG agents)
+  // Always served 200 OK directly on both yoouz.com and www.yoouz.com with Vary: Host and short revalidation
   app.get('/robots.txt', (_req: any, res: any) => {
+    const applyRobotsHeaders = () => {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+      res.setHeader('CDN-Cache-Control', 'max-age=300');
+      res.setHeader('Vary', 'Host');
+    };
     try {
       const robotsPath = path.join(process.cwd(), 'public', 'robots.txt');
       if (fs.existsSync(robotsPath)) {
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.setHeader('Cache-Control', 'public, max-age=1800');
-        return res.send(fs.readFileSync(robotsPath, 'utf8'));
+        applyRobotsHeaders();
+        return res.status(200).send(fs.readFileSync(robotsPath, 'utf8'));
       }
     } catch {}
     const content = `User-agent: *
@@ -18256,9 +18314,8 @@ Sitemap: https://www.yoouz.com/image-sitemap.xml
 Sitemap: https://www.yoouz.com/sitemap-index.xml
 Sitemap: https://www.yoouz.com/feed.xml
 `;
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=1800');
-    return res.send(content);
+    applyRobotsHeaders();
+    return res.status(200).send(content);
   });
 
   // Google Search Console & Bing Sitemap Index (/sitemap-index.xml)
@@ -48901,12 +48958,13 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
           indexTemplate = await vite.transformIndexHtml(req.originalUrl || req.url, indexTemplate);
         }
         const finalHtml = meta ? injectLiveInitialState(injectOpenGraphTags(indexTemplate, meta, isCrawler), isCrawler, req.originalUrl || req.url) : indexTemplate;
-        return res.status(meta?.statusCode || 200).set({ 
+        return res.status(meta?.statusCode || 200).set({
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': isCrawler
-            ? 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400'
+            ? 'public, max-age=300, s-maxage=0, must-revalidate'
             : 'no-store, no-cache, must-revalidate, max-age=0',
-          'Vary': 'User-Agent, Accept-Encoding'
+          'CDN-Cache-Control': 'no-store',
+          'Vary': 'Host, User-Agent, Accept, Accept-Encoding'
         }).send(finalHtml);
       } catch (e: any) {
         console.error("Vite Transform Error:", e);
@@ -48982,21 +49040,22 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
 
         const finalHtml = meta ? injectLiveInitialState(injectOpenGraphTags(indexTemplate, meta, isCrawler), isCrawler, req.originalUrl || req.url) : indexTemplate;
         
-        // Allow social crawlers (Facebook composer + post-publish validator) to cache the Open Graph object,
-        // while human browsers & CDN edges NEVER serve stale index.html after a publish/deploy.
+        // Serve crawler-optimized SSR HTML without CDN edge cross-caching between crawlers and human browsers.
         return res.status(meta?.statusCode || 200).set(
           isCrawler
             ? {
                 'Content-Type': 'text/html; charset=utf-8',
-                'Cache-Control': 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400',
-                'Vary': 'User-Agent, Accept, Accept-Encoding'
+                'Cache-Control': 'public, max-age=300, s-maxage=0, must-revalidate',
+                'CDN-Cache-Control': 'no-store',
+                'Vary': 'Host, User-Agent, Accept, Accept-Encoding'
               }
             : {
                 'Content-Type': 'text/html; charset=utf-8',
                 'Cache-Control': 'no-cache, no-store, must-revalidate, max-age=0',
+                'CDN-Cache-Control': 'no-store',
                 'Pragma': 'no-cache',
                 'Expires': '0',
-                'Vary': 'User-Agent, Accept, Accept-Encoding'
+                'Vary': 'Host, User-Agent, Accept, Accept-Encoding'
               }
         ).send(finalHtml);
       } catch (err) {
