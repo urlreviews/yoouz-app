@@ -14,6 +14,7 @@ import { GlobalUploadToast } from "./components/GlobalUploadToast";
 import { CopoMobileBottomNav } from "./components/CopoMobileBottomNav";
 import { CopoMobileNavDrawer } from "./components/CopoMobileNavDrawer";
 import { ObsidianRouteSkeleton } from "./components/ObsidianRouteSkeleton";
+import { CopoVideoPlayer } from "./components/CopoVideoPlayer";
 import { getThreadPartnerDetails } from "./utils/threadPartner";
 import type { PasskeyModalMode } from "./components/PasskeyQrModal";
 import type { AuthIntent } from "./components/CopoGoogleAuthModal";
@@ -39,7 +40,6 @@ const lazyWithRetry = <T extends React.ComponentType<any>>(
     throw lastError;
   });
 
-const CopoVideoPlayer = lazyWithRetry(() => import("./components/CopoVideoPlayer").then(m => ({ default: m.CopoVideoPlayer })));
 const CopoMobileSearchView = lazyWithRetry(() => import("./components/CopoMobileSearchView").then(m => ({ default: m.CopoMobileSearchView })));
 const CopoMobileDiscoverView = lazyWithRetry(() => import("./components/CopoMobileDiscoverView").then(m => ({ default: m.CopoMobileDiscoverView })));
 const CopoMapView = lazyWithRetry(() => import("./components/CopoMapView").then(m => ({ default: m.CopoMapView })));
@@ -856,24 +856,25 @@ export function App() {
     return () => clearTimeout(t);
   }, [videos]);
 
-  // Idle route-chunk prefetching (polite 3s delay so active route chunks & hero photos load with 100% priority)
+  // Fast background prefetch of secondary drawers/modals right after first paint so clicks open in 0ms
   useEffect(() => {
     if (typeof window === "undefined") return;
     const warmChunks = () => {
       void import("./components/CopoPlaceDrawer");
       void import("./components/CopoCreatorDrawer");
-      void import("./components/CopoVideoPlayer");
+      void import("./components/CopoCommentsDrawer");
+      void import("./components/CopoShareModal");
       void import("./components/CopoBusinessDashboardView");
     };
     let idleId: number | null = null;
     const timer = window.setTimeout(() => {
       const ric = (window as any).requestIdleCallback;
       if (typeof ric === "function") {
-        idleId = ric(warmChunks, { timeout: 2000 });
+        idleId = ric(warmChunks, { timeout: 800 });
       } else {
         warmChunks();
       }
-    }, 3000);
+    }, 350);
     return () => {
       window.clearTimeout(timer);
       if (idleId !== null && typeof (window as any).cancelIdleCallback === "function") {
@@ -8951,8 +8952,7 @@ export function App() {
       <div className="copo-has-bottom-nav flex-1 min-h-0 min-w-0 w-full max-w-full flex flex-col relative overflow-hidden overscroll-none bg-[#050506]">
         {/* If in Photo Feed Player mode */}
         {(isPlaceView || isCreatorView || (activeSection === "home" && (isWatchingVideo || fullscreenFeedContext))) && (
-          <Suspense fallback={<ObsidianRouteSkeleton variant="player" />}>
-            <CopoVideoPlayer
+          <CopoVideoPlayer
               key={currentFeedContextKey}
               commentsOpen={Boolean(activeCommentVideo)}
               isPaused={Boolean(
@@ -9064,7 +9064,6 @@ export function App() {
               onRecordView={handleRecordVideoView}
               unreadCount={effectiveUnreadNotifsCount + calculateUnreadMessagesCount(messages, currentUser)}
             />
-          </Suspense>
         )}
 
         {/* Premium Minimalist Homepage & Search View */}

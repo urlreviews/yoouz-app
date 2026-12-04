@@ -23,7 +23,6 @@ import {
   Loader2
 } from "lucide-react";
 import { VideoReview, FeedSubTab, VideoAuthor, Place } from "../types";
-import { INITIAL_SEED_VIDEOS } from "../data/seedReviews";
 import { isPurgedItem, normalizeReview } from "../hooks/useFeedPagination";
 import { getPlaceLogoUrl, getCleanLogoUrl, KNOWN_BRAND_LOGOS } from "../utils/logoUtils";
 import {
@@ -153,7 +152,7 @@ export const CopoVideoPlayer: React.FC<CopoVideoPlayerProps> = ({
       Array.isArray((window as any).__INITIAL_FEED_VIDEOS__) &&
       (window as any).__INITIAL_FEED_VIDEOS__.length > 0
         ? (window as any).__INITIAL_FEED_VIDEOS__
-        : INITIAL_SEED_VIDEOS;
+        : [];
     return fallbackList
       .filter((v: any) => v && !isPurgedItem(v))
       .map(normalizeReview)
