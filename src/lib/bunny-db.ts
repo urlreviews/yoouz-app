@@ -218,13 +218,13 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
       )`);
     } catch {}
 
-    // Sync critical user-generated tables first with generous timeouts so remote cloud records ALWAYS survive redeploys
+    // Sync critical user-generated tables first with generous timeouts so remote cloud records ALWAYS survive redeploys.
+    // Note: review_photos stores large base64 dataUrls, so it is synced incrementally below instead of via SELECT *.
     const tables = [
       "nosql_items",
       "videoReviews",
       "users",
       "places",
-      "review_photos",
       "comments",
       "likes",
       "bookmarks",
@@ -238,7 +238,7 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
 
     for (const tbl of tables) {
       try {
-        const timeoutMs = (tbl === "review_photos" || tbl === "videoReviews" || tbl === "places") ? 12000 : 8000;
+        const timeoutMs = (tbl === "videoReviews" || tbl === "places") ? 12000 : 8000;
         const rs = await withTimeout(remoteClient.execute(`SELECT * FROM ${tbl}`), timeoutMs, `Sync timeout for ${tbl}`);
         if (rs && rs.rows && rs.rows.length > 0) {
           for (const row of rs.rows) {
@@ -284,6 +284,42 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
       } catch (e: any) {
         console.warn(`⚠️ [BunnyDB] Remote startup sync notice for ${tbl}:`, e?.message || e);
       }
+      // Yield to event loop between tables so live HTTP traffic stays ultra-responsive during startup sync
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    // Incremental low-memory sync for review_photos: only fetch filenames missing from local SQLite, one row at a time
+    try {
+      const [remoteNamesRes, localNamesRes] = await Promise.all([
+        withTimeout(remoteClient.execute("SELECT filename FROM review_photos"), 8000, "Sync timeout for review_photos index"),
+        localClient.execute("SELECT filename FROM review_photos").catch(() => ({ rows: [] } as any))
+      ]);
+      const localSet = new Set((localNamesRes?.rows || []).map((r: any) => String(r?.filename || "")));
+      const missingFilenames = (remoteNamesRes?.rows || [])
+        .map((r: any) => String(r?.filename || "").trim())
+        .filter((fn: string) => fn && !localSet.has(fn));
+      for (const fn of missingFilenames) {
+        try {
+          const singleRes = await withTimeout(
+            remoteClient.execute({ sql: "SELECT filename, reviewId, dataUrl, mimeType, createdAt, updatedAt FROM review_photos WHERE filename = ? LIMIT 1", args: [fn] }),
+            8000,
+            `Sync timeout for review_photo ${fn}`
+          );
+          const row: any = singleRes?.rows?.[0];
+          if (row && row.filename) {
+            await localClient.execute({
+              sql: "INSERT OR REPLACE INTO review_photos (filename, reviewId, dataUrl, mimeType, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
+              args: [row.filename, row.reviewId ?? null, row.dataUrl ?? null, row.mimeType ?? "image/jpeg", row.createdAt ?? null, row.updatedAt ?? null]
+            }).catch(() => {});
+          }
+        } catch {}
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      if (missingFilenames.length > 0) {
+        console.log(`🐰 [BunnyDB] Incrementally restored ${missingFilenames.length} missing review photo(s) safely.`);
+      }
+    } catch (e: any) {
+      console.warn("⚠️ [BunnyDB] Incremental review_photos sync notice:", e?.message || e);
     }
   };
 

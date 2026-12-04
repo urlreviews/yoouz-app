@@ -22,15 +22,21 @@ RUN npm prune --production
 
 WORKDIR /app
 
- ENV NODE_ENV=production
+ENV NODE_ENV=production
 ENV PORT=3000
+ENV VIPS_CONCURRENCY=1
+ENV MALLOC_ARENA_MAX=2
+ENV NODE_OPTIONS="--max-old-space-size=384"
 
- COPY package*.json ./
+COPY package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/uploads ./uploads
 
- EXPOSE 3000
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
 
 CMD ["node", "dist/server.cjs"]

@@ -27,6 +27,24 @@ import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { Resend } from "resend";
 import sharp from "sharp";
+// CRITICAL PRODUCTION OOM GUARD (Alpine/musl + Bunny Magic Containers):
+// Disable libvips native operation cache & cap concurrency to 1 thread so sharp
+// never balloons native C++ heap arenas past container RAM limits.
+try {
+  sharp.cache(false);
+  sharp.concurrency(1);
+} catch {}
+
+function boundedMapSet<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.has(key)) map.delete(key);
+  while (map.size >= maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
+
 import { getBunnyDb, initBunnyDbSchema, waitForInitialRemoteSync, executeDurableBunnyDb, queryRemoteBunnyDbDirect } from "./src/lib/bunny-db.ts";
 import { getAvatarColor, getFirstLetter, normalizeAvatarSeed } from "./src/lib/avatar.ts";
 
@@ -1145,7 +1163,7 @@ async function lookupWikidataVerifiedEntity(domain: string, businessName?: strin
     }
   }
 
-  WIKIDATA_VERIFIED_ENTITY_CACHE.set(cacheKey, { data: result, timestamp: Date.now() });
+  boundedMapSet(WIKIDATA_VERIFIED_ENTITY_CACHE, cacheKey, { data: result, timestamp: Date.now() }, 200);
   return result;
 }
 
@@ -1376,11 +1394,7 @@ async function captureVerifiedWebsiteScreenshot(targetUrl: string, cleanDomain: 
       if (maxStdev < 6) return "";
       fs.writeFileSync(diskWebp, webpBuf);
       const etag = `"yz-sp-${webpBuf.length}-${slug}"`;
-      if (sitePreviewRamCache.size >= 150) {
-        const oldest = sitePreviewRamCache.keys().next().value;
-        if (oldest) sitePreviewRamCache.delete(oldest);
-      }
-      sitePreviewRamCache.set(slug, { buf: webpBuf, contentType: "image/webp", etag, cachedAt: Date.now() });
+      boundedMapSet(sitePreviewRamCache, slug, { buf: webpBuf, contentType: "image/webp", etag, cachedAt: Date.now() }, 24);
       return `/api/site-preview/${encodeURIComponent(slug)}`;
     } catch {
       return "";
@@ -5779,11 +5793,7 @@ function getCachedSearch(query: string) {
 function setCachedSearch(query: string, places: any[], source: string) {
   const key = query.trim().toLowerCase();
   if (!key || !places || places.length === 0) return;
-  if (searchCache.size > 500) {
-    const firstKey = searchCache.keys().next().value;
-    if (firstKey) searchCache.delete(firstKey);
-  }
-  searchCache.set(key, { places, source, timestamp: Date.now() });
+  boundedMapSet(searchCache, key, { places, source, timestamp: Date.now() }, 150);
 }
 
 function isQuotaError(err: any): boolean {
@@ -5850,6 +5860,19 @@ async function startServer() {
   app.get(["/health", "/healthz", "/ping", "/api/health"], (_req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     return res.status(200).send("OK");
+  });
+
+  app.get("/api/health/metrics", (_req, res) => {
+    const mem = process.memoryUsage();
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    return res.status(200).json({
+      status: "ok",
+      uptimeSec: Math.round(process.uptime()),
+      rssMb: Math.round(mem.rss / 1048576),
+      heapUsedMb: Math.round(mem.heapUsed / 1048576),
+      heapTotalMb: Math.round(mem.heapTotal / 1048576),
+      externalMb: Math.round(mem.external / 1048576)
+    });
   });
 
   // Scoped Cross-Origin Resource Sharing (CORS) Middleware
@@ -41905,7 +41928,7 @@ const BUSINESS_QUERY_CACHE = new Map<string, { data: ResolvedBusinessData; times
         const buf = fs.readFileSync(diskPath);
         if (buf.length > 2048) {
           const etag = `"yz-sp-${buf.length}-${slug}"`;
-          sitePreviewRamCache.set(slug, { buf, contentType: "image/webp", etag, cachedAt: Date.now() });
+          boundedMapSet(sitePreviewRamCache, slug, { buf, contentType: "image/webp", etag, cachedAt: Date.now() }, 24);
           res.setHeader("Content-Type", "image/webp");
           res.setHeader("Cache-Control", "public, max-age=1209600, stale-while-revalidate=86400");
           res.setHeader("ETag", etag);
@@ -43764,7 +43787,7 @@ app.get('/api/og-preview-v2', async (req, res) => {
               const ab = await tr.arrayBuffer();
               if (ab.byteLength > 800) {
                 thumbBuf = Buffer.from(ab);
-                if (videoId) videoThumbBufferCache.set(videoId, thumbBuf);
+                if (videoId) boundedMapSet(videoThumbBufferCache, videoId, thumbBuf, 20);
                 break;
               }
             }
@@ -44179,7 +44202,7 @@ app.get('/api/og-preview-v2', async (req, res) => {
             .png({ palette: false, compressionLevel: 6 })
             .toBuffer();
         }
-        ogVideoCardCache.set(cacheKey, { buf: finalVideoCardBuf, ts: Date.now() });
+        boundedMapSet(ogVideoCardCache, cacheKey, { buf: finalVideoCardBuf, ts: Date.now() }, 20);
         return finalVideoCardBuf;
       }
 
@@ -44217,7 +44240,7 @@ app.get('/api/og-preview-v2', async (req, res) => {
         .removeAlpha()
         .png({ palette: false, compressionLevel: 6 })
         .toBuffer();
-      ogVideoCardCache.set(cacheKey, { buf: fallbackBuf, ts: Date.now() });
+      boundedMapSet(ogVideoCardCache, cacheKey, { buf: fallbackBuf, ts: Date.now() }, 20);
       return fallbackBuf;
       })().finally(() => {
         ogVideoCardInFlight.delete(cacheKey);
@@ -44855,9 +44878,9 @@ app.get('/api/og-preview-v2', async (req, res) => {
 
       // Cache for full 30 min only when banner, logo, and place metadata resolved without timeout
       if (bannerBuf && logoBuf && !placeResolveTimedOut) {
-        ogPlaceCardCache.set(cacheKey, { buf: finalImage, ts: Date.now() });
+        boundedMapSet(ogPlaceCardCache, cacheKey, { buf: finalImage, ts: Date.now() }, 20);
       } else {
-        ogPlaceCardCache.set(cacheKey, { buf: finalImage, ts: Date.now() - (1000 * 60 * 29.75) });
+        boundedMapSet(ogPlaceCardCache, cacheKey, { buf: finalImage, ts: Date.now() - (1000 * 60 * 29.75) }, 20);
       }
       return finalImage;
       })().finally(() => {
@@ -45200,7 +45223,7 @@ app.get('/api/og-preview-v2', async (req, res) => {
           .toBuffer();
       }
 
-      ogCreatorCardCache.set(cacheKey, { buf: finalImage, ts: Date.now() });
+      boundedMapSet(ogCreatorCardCache, cacheKey, { buf: finalImage, ts: Date.now() }, 16);
       return finalImage;
       })().finally(() => {
         ogCreatorCardInFlight.delete(cacheKey);
@@ -46045,7 +46068,7 @@ async function fetchPlaceLogoAsset(domain: string, name: string, explicitLogoUrl
         const svgContent = fs.readFileSync(localFaviconPath);
         logoAsset = await normalizeLogoAsset(svgContent, true);
         if (logoAsset) {
-          placeLogoAssetCache.set(cacheKey, { asset: logoAsset, timestamp: Date.now() });
+          boundedMapSet(placeLogoAssetCache, cacheKey, { asset: logoAsset, timestamp: Date.now() }, 60);
           return logoAsset;
         }
       }
@@ -46218,7 +46241,7 @@ async function fetchPlaceLogoAsset(domain: string, name: string, explicitLogoUrl
   // Only cache for full 1 hour if authoritative; transient fallbacks expire in 30s
   if (logoAsset) {
     const cacheTs = usedAuthoritativeSource ? Date.now() : (Date.now() - (3600000 - 30000));
-    placeLogoAssetCache.set(cacheKey, { asset: logoAsset, timestamp: cacheTs });
+    boundedMapSet(placeLogoAssetCache, cacheKey, { asset: logoAsset, timestamp: cacheTs }, 60);
   }
 
   return logoAsset;
@@ -46326,7 +46349,7 @@ async function fetchBannerImageBuffer(rawBannerUrl?: string | null): Promise<Buf
       const decoded = decodeDataUrl(targetUrl);
       const valid = await validateAndNormalizeBannerBuffer(decoded);
       if (valid) {
-        placeBannerBufferCache.set(targetUrl, { buf: valid, url: targetUrl, timestamp: Date.now() });
+        boundedMapSet(placeBannerBufferCache, targetUrl, { buf: valid, url: targetUrl, timestamp: Date.now() }, 20);
         return valid;
       }
       return null;
@@ -46342,7 +46365,7 @@ async function fetchBannerImageBuffer(rawBannerUrl?: string | null): Promise<Buf
         if (fs.existsSync(localP) && fs.statSync(localP).isFile()) {
           const valid = await validateAndNormalizeBannerBuffer(fs.readFileSync(localP));
           if (valid) {
-            placeBannerBufferCache.set(targetUrl, { buf: valid, url: targetUrl, timestamp: Date.now() });
+            boundedMapSet(placeBannerBufferCache, targetUrl, { buf: valid, url: targetUrl, timestamp: Date.now() }, 20);
             return valid;
           }
         }
@@ -46387,7 +46410,7 @@ async function fetchBannerImageBuffer(rawBannerUrl?: string | null): Promise<Buf
         const rawBuf = Buffer.from(await resp.arrayBuffer());
         const validBuf = await validateAndNormalizeBannerBuffer(rawBuf);
         if (validBuf) {
-          placeBannerBufferCache.set(targetUrl, { buf: validBuf, url: targetUrl, timestamp: Date.now() });
+          boundedMapSet(placeBannerBufferCache, targetUrl, { buf: validBuf, url: targetUrl, timestamp: Date.now() }, 20);
           return validBuf;
         }
       } catch {}
@@ -46474,7 +46497,7 @@ async function resolveAndFetchPlaceBannerBuffer(
         ? cand
         : `/api/proxy-image?url=${encodeURIComponent(unwrapProxiedBannerUrl(cand))}`;
       if (cleanDom) {
-        placeBannerBufferCache.set(`domain:${cleanDom}`, { buf, url: proxied, timestamp: Date.now() });
+        boundedMapSet(placeBannerBufferCache, `domain:${cleanDom}`, { buf, url: proxied, timestamp: Date.now() }, 20);
       }
       if (!initialCandidateUrl || isNonPhotographicBannerUrl(initialCandidateUrl)) {
         persistDiscoveredPlaceBanner(cleanDom, placeName, proxied).catch(() => {});
@@ -46519,7 +46542,7 @@ async function resolveAndFetchPlaceBannerBuffer(
               const buf = await fetchBannerImageBuffer(resolvedImg);
               if (buf) {
                 const proxied = `/api/proxy-image?url=${encodeURIComponent(resolvedImg)}`;
-                placeBannerBufferCache.set(`domain:${cleanDom}`, { buf, url: proxied, timestamp: Date.now() });
+                boundedMapSet(placeBannerBufferCache, `domain:${cleanDom}`, { buf, url: proxied, timestamp: Date.now() }, 20);
                 persistDiscoveredPlaceBanner(cleanDom, placeName, proxied).catch(() => {});
                 return { buf, url: proxied };
               }
@@ -46539,7 +46562,7 @@ async function resolveAndFetchPlaceBannerBuffer(
         const buf = await fetchBannerImageBuffer(ddgMedia.bannerUrl);
         if (buf) {
           const proxied = `/api/proxy-image?url=${encodeURIComponent(unwrapProxiedBannerUrl(ddgMedia.bannerUrl))}`;
-          placeBannerBufferCache.set(`domain:${cleanDom}`, { buf, url: proxied, timestamp: Date.now() });
+          boundedMapSet(placeBannerBufferCache, `domain:${cleanDom}`, { buf, url: proxied, timestamp: Date.now() }, 20);
           persistDiscoveredPlaceBanner(cleanDom, placeName, proxied).catch(() => {});
           return { buf, url: proxied };
         }
@@ -49459,30 +49482,73 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
 
   // Transcription service disabled - relying on Bunny Stream AI Captions + Browser STT
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const httpServer = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Yoouz server running on http://0.0.0.0:${PORT}`);
-    // Pre-warm live photo review OG cards if present
-    setTimeout(async () => {
-      try {
-        const seedVideos = typeof readReviewsIndex === "function" ? readReviewsIndex() : [];
-        for (const sv of seedVideos.slice(0, 15)) {
-          if (sv && sv.id && (sv.mediaType === "photo" || sv.photoUrl)) {
-            await generateVideoShareCardBuffer(sv.id, {}, "https://www.yoouz.com").catch(() => {});
-          }
-        }
-      } catch (e) {}
-    }, 300);
   });
 
-  // Deferred sequential background initialization tasks after server is listening
-  // CRITICAL: Always wait for initial remote BunnyDB sync FIRST so cloud user reviews & migration flags are restored before any startup task runs!
+  // Reverse-proxy-safe HTTP timeouts (BunnyCDN / Bunny Magic Containers)
+  // Prevents premature 502/504 keep-alive races and caps stuck requests cleanly
+  httpServer.keepAliveTimeout = 65000;
+  httpServer.headersTimeout = 66000;
+  httpServer.requestTimeout = 45000;
+
+  // Periodic Memory-Pressure Guard & Cache Eviction Watchdog (runs every 60s, non-blocking)
+  // Guarantees binary image/OG/search RAM caches can NEVER grow unbounded or OOM-kill the container
+  const memoryWatchdog = setInterval(() => {
+    try {
+      const mem = process.memoryUsage();
+      const rssMb = Math.round(mem.rss / 1048576);
+      const heapMb = Math.round(mem.heapUsed / 1048576);
+      if (rssMb > 320 || heapMb > 240) {
+        ogVideoCardCache.clear();
+        videoThumbBufferCache.clear();
+        ogPlaceCardCache.clear();
+        ogCreatorCardCache.clear();
+        placeLogoAssetCache.clear();
+        placeBannerBufferCache.clear();
+        sitePreviewRamCache.clear();
+        searchCache.clear();
+        WIKIDATA_VERIFIED_ENTITY_CACHE.clear();
+        console.warn(`🛡️ [MemoryGuard] Cleared RAM caches at rss=${rssMb}MB heap=${heapMb}MB to prevent OOM.`);
+      }
+    } catch {}
+  }, 60 * 1000);
+  if (typeof memoryWatchdog.unref === "function") memoryWatchdog.unref();
+
+  // Graceful shutdown for zero-downtime Magic Container rolling updates
+  const gracefulShutdown = (signal: string) => {
+    console.log(`⚡ [Server] Received ${signal}, draining active HTTP connections...`);
+    clearInterval(memoryWatchdog);
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 8000).unref();
+  };
+  process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+  process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+
+  // Deferred sequential background initialization tasks after server is listening & healthy
+  // Delayed 12s so cold-start health checks and initial user requests get 100% CPU & RAM headroom
   setTimeout(async () => {
     try {
       await initBunnyDbSchema().catch(() => {});
-      await waitForInitialRemoteSync(15000).catch(() => {});
+      await waitForInitialRemoteSync(12000).catch(() => {});
       await runPhotoPivotPurgeOnce().catch(() => {});
-      await purgeFakeReviewsAndPlaces().catch(() => {});
-      await syncAndMigrateBusinessPlaces().catch(() => {});
+      const maintStampPath = path.join(serverUploadsDir, ".startup_maint_last_run");
+      let shouldRunHeavyMaintenance = true;
+      try {
+        if (fs.existsSync(maintStampPath)) {
+          const lastMs = Number(fs.readFileSync(maintStampPath, "utf8").trim() || "0");
+          if (lastMs > 0 && Date.now() - lastMs < 6 * 60 * 60 * 1000) {
+            shouldRunHeavyMaintenance = false;
+          }
+        }
+      } catch {}
+      if (shouldRunHeavyMaintenance) {
+        await purgeFakeReviewsAndPlaces().catch(() => {});
+        await syncAndMigrateBusinessPlaces().catch(() => {});
+        try { fs.writeFileSync(maintStampPath, String(Date.now())); } catch {}
+      }
       await syncExistingUsersWelcomeSentIndex().catch(() => {});
 
       const bunnyDb = getBunnyDb();
@@ -50082,7 +50148,7 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
     } catch (bgErr) {
       console.warn("Background startup sync notice:", bgErr);
     }
-  }, 5000);
+  }, 12000);
 }
 
 startServer().catch(err => {
