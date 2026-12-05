@@ -114,7 +114,7 @@ import { BusinessHoursManager, DaySchedule } from './BusinessHoursManager';
 import { BusinessCategorySelector } from './BusinessCategorySelector';
 import { SearchableComboSelector } from './SearchableComboSelector';
 import { locationData } from "../utils/locationData";
-import { Country, State, City } from "country-state-city";
+import { cachedCountry as Country, cachedState as State, cachedCity as City, useGeoLocationReady } from "../utils/locationCache";
 import { countryDialData, getDialCodeByCountry, getCountryDialInfo } from '../utils/countries';
 import { useLanguage } from '../i18n/LanguageContext';
 import { buildLocalizedPath } from '../i18n/urlLocalization';
@@ -766,6 +766,7 @@ export const CopoBusinessDashboardView: React.FC<CopoBusinessDashboardViewProps>
   const [stateRegion, setStateRegion] = useState('');
   const [zipCode, setZipCode] = useState('');
   const [selectedCountry, setSelectedCountry] = useState(currentPlace.country || '');
+  useGeoLocationReady(Boolean(selectedCountry));
 
   // Structured Phone & Dialing Code State (No mock data)
   const initialPhoneStr = ((currentPlace as any).phone || '').trim();

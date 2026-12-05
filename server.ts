@@ -5849,10 +5849,14 @@ async function startServer() {
   });
 
   // Baseline Defense-in-Depth HTTP Security Headers (iframe-safe for embed widgets & preview)
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "geolocation=(self), camera=(self), microphone=()");
+    const isHttps = req.secure || String(req.headers["x-forwarded-proto"] || "").toLowerCase().includes("https");
+    if (isHttps) {
+      res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
     next();
   });
 
@@ -5862,7 +5866,10 @@ async function startServer() {
     return res.status(200).send("OK");
   });
 
-  app.get("/api/health/metrics", (_req, res) => {
+  app.get("/api/health/metrics", (req, res) => {
+    if (!isAdminRequest(req)) {
+      return res.status(401).json({ error: "Admin authentication required." });
+    }
     const mem = process.memoryUsage();
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     return res.status(200).json({
@@ -6728,12 +6735,26 @@ async function startServer() {
     const requesterEmail = String(requester?.email || "").toLowerCase();
     const claimedEmailLower = String(cleaned.claimedByEmail || "").toLowerCase();
     const isOwner = Boolean(requesterEmail && claimedEmailLower && requesterEmail === claimedEmailLower);
-    if (!isOwner && !isYoouz) {
+    const isPersonalEmail = (val: unknown): boolean => {
+      if (typeof val !== "string" || !val.includes("@")) return false;
+      return /@(gmail|yahoo|hotmail|outlook|icloud|proton|protonmail|live|msn|aol|me)\.[a-z.]{2,}$/i.test(val.trim());
+    };
+    if (!isOwner) {
       delete cleaned.claimedByEmail;
       delete cleaned.ownerEmail;
+      delete cleaned.businessOwnerEmail;
       delete cleaned.staffEmails;
       if (typeof cleaned.ownerId === "string" && cleaned.ownerId.includes("@")) {
         delete cleaned.ownerId;
+      }
+      if (typeof cleaned.claimedBy === "string" && cleaned.claimedBy.includes("@")) {
+        delete cleaned.claimedBy;
+      }
+      if (isPersonalEmail(cleaned.email)) {
+        delete cleaned.email;
+      }
+      if (isPersonalEmail(cleaned.contactEmail)) {
+        delete cleaned.contactEmail;
       }
     }
     return cleaned;
@@ -6920,7 +6941,8 @@ async function startServer() {
       !req.path.startsWith('/api/brand-banner') &&
       !req.path.startsWith('/api/proxy-image') &&
       !req.path.startsWith('/api/site-preview') &&
-      !req.path.startsWith('/api/brand-assets')
+      !req.path.startsWith('/api/brand-assets') &&
+      !req.path.startsWith('/api/place-media')
     ) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
@@ -11608,6 +11630,11 @@ async function getNoSqlCollectionItems(colName: string, reqUser?: string): Promi
   }
 }
 
+let publicUsersNoSqlCache: { items: any[]; fetchedAt: number } = { items: [], fetchedAt: 0 };
+const invalidatePublicUsersNoSqlCache = () => {
+  publicUsersNoSqlCache.fetchedAt = 0;
+};
+
 app.get('/api/nosql/:collection', async (req, res) => {
   try {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate, max-age=0");
@@ -11622,9 +11649,17 @@ app.get('/api/nosql/:collection', async (req, res) => {
       return res.status(401).json({ error: "Admin authentication required." });
     }
     const reqUser = String(req.query.user || req.query.email || req.query.userId || '').trim().toLowerCase();
+    // Sub-2ms RAM fast-path for public users directory (invalidated immediately on writes/deletes)
+    if (colName === 'users' && !reqUser && !requester && publicUsersNoSqlCache.fetchedAt > 0 && (Date.now() - publicUsersNoSqlCache.fetchedAt) < 15000) {
+      return res.json(publicUsersNoSqlCache.items);
+    }
     const items = await getNoSqlCollectionItems(colName, reqUser);
     if (colName === 'users') {
-      return res.json(items.map((u: any) => sanitizePublicUserRecord(u, requester)));
+      const sanitized = items.map((u: any) => sanitizePublicUserRecord(u, requester));
+      if (!reqUser && !requester) {
+        publicUsersNoSqlCache = { items: sanitized, fetchedAt: Date.now() };
+      }
+      return res.json(sanitized);
     }
     if (colName === 'places') {
       return res.json(items.map((p: any) => sanitizePublicPlaceRecord(p, requester)));
@@ -12115,7 +12150,8 @@ const handleSaveNoSqlDoc = async (req: any, res: any) => {
     if (!isValidNoSqlCollection(colName) || !isValidNoSqlId(id)) {
       return res.status(400).json({ error: "Invalid collection or document ID" });
     }
-    if (ADMIN_ONLY_NOSQL_COLLECTIONS.has(colName) && !isAdminRequest(req)) {
+    const callerIsAdmin = isAdminRequest(req);
+    if (ADMIN_ONLY_NOSQL_COLLECTIONS.has(colName) && !callerIsAdmin) {
       return res.status(401).json({ error: "Admin authentication required." });
     }
     let data = req.body?.data;
@@ -12123,6 +12159,29 @@ const handleSaveNoSqlDoc = async (req: any, res: any) => {
     if (data === undefined && req.body && typeof req.body === 'object') {
       data = req.body;
       if (merge === undefined) merge = true;
+    }
+
+    // Enforce server-side privilege boundary: non-admin writes can never self-promote roles,
+    // overwrite credential hashes, or hijack business ownership / verification status via raw NoSQL updates
+    if (!callerIsAdmin && data && typeof data === 'object' && !Array.isArray(data)) {
+      const sanitizedPayload: Record<string, any> = { ...data };
+      if (colName === 'users') {
+        const forbiddenUserKeys = [
+          'role', 'isAdmin', 'admin', 'isSuperAdmin', 'isVerified', 'verified',
+          'status', 'passkeyHash', 'passwordHash', 'password_hash', 'recoveryHash',
+          'recoveryPhraseHash', 'salt'
+        ];
+        for (const k of forbiddenUserKeys) delete sanitizedPayload[k];
+      } else if (colName === 'places' || colName === 'business_profiles') {
+        const forbiddenPlaceKeys = [
+          'isClaimed', 'claimed', 'claimedBy', 'claimedByEmail', 'ownerEmail',
+          'ownerUid', 'ownerId', 'businessOwnerEmail', 'staffEmails',
+          'isVerified', 'verified', 'verifiedBusiness', 'verifiedAt',
+          'claimVerified', 'subscriptionTier', 'plan'
+        ];
+        for (const k of forbiddenPlaceKeys) delete sanitizedPayload[k];
+      }
+      data = sanitizedPayload;
     }
 
     if (colName === 'videoReviews' || colName === 'videos' || colName === 'video_reviews') {
@@ -12931,6 +12990,9 @@ const handleSaveNoSqlDoc = async (req: any, res: any) => {
     if (colName === 'places' || colName === 'business_profiles') {
       (globalThis as any).__invalidatePlacesApiCache?.();
     }
+    if (colName === 'users') {
+      invalidatePublicUsersNoSqlCache();
+    }
 
     // Auto-notify search engines & AI crawlers whenever a new/updated business profile is saved
     if (colName === 'places' && id && typeof triggerPlaceSearchEngineIndexing === 'function') {
@@ -13557,6 +13619,7 @@ app.delete('/api/nosql/:collection/:id', async (req, res) => {
 
     if (colName === 'users') {
       const purgeResult = await purgeUserFromAllStores(id);
+      invalidatePublicUsersNoSqlCache();
       return res.json({ success: true, id, message: "User permanently purged live.", ...purgeResult });
     }
 
@@ -27067,19 +27130,41 @@ app.post("/api/videos/save-review", async (req, res) => {
     }
   });
 
-  // Short-lived RAM SWR cache for /api/places (eliminates 1.3s remote SQL full-table scan on every page load)
+  // Short-lived RAM SWR cache for /api/places (eliminates 1.3s remote SQL scan AND offloads giant base64 images)
   let placesApiCache: {
     baseRecords: any[];
     publicJsonBuf: Buffer;
     publicGzipBuf: Buffer;
+    mediaMap: Map<string, { buf: Buffer; contentType: string; etag: string }>;
     fetchedAt: number;
     refreshPromise: Promise<any[]> | null;
   } = {
     baseRecords: [],
     publicJsonBuf: Buffer.alloc(0),
     publicGzipBuf: Buffer.alloc(0),
+    mediaMap: new Map(),
     fetchedAt: 0,
     refreshPromise: null
+  };
+
+  const decodeDataUriToMediaEntry = (
+    rawUri: string
+  ): { buf: Buffer; contentType: string; etag: string } | null => {
+    const match = /^data:(image\/[a-z0-9.+-]+)(;charset=[^;,]+)?(;base64)?,([\s\S]+)$/i.exec(rawUri);
+    if (!match) return null;
+    const contentType = match[1].toLowerCase();
+    const isBase64 = Boolean(match[3]);
+    const payload = match[4];
+    try {
+      const buf = isBase64
+        ? Buffer.from(payload, "base64")
+        : Buffer.from(decodeURIComponent(payload), "utf8");
+      if (!buf.length) return null;
+      const etag = `"pm-${buf.length}-${buf.subarray(0, 16).toString("hex")}"`;
+      return { buf, contentType, etag };
+    } catch {
+      return null;
+    }
   };
 
   const fetchAndCachePlacesFromDb = async (): Promise<any[]> => {
@@ -27089,22 +27174,43 @@ app.post("/api/videos/save-review", async (req, res) => {
         const bunnyDb = getBunnyDb();
         if (!bunnyDb) return placesApiCache.baseRecords;
         const queryRes = await bunnyDb.execute("SELECT id, name, address, category, logoUrl, bannerUrl, brandDomain, website, data FROM places");
+        const nextMediaMap = new Map<string, { buf: Buffer; contentType: string; etag: string }>();
+        const offloadLargeDataUri = (placeId: string, kind: "logo" | "banner", val: any): string => {
+          const s = typeof val === "string" ? val : "";
+          if (!s.startsWith("data:image/") || s.length <= 1500) return s;
+          const decoded = decodeDataUriToMediaEntry(s);
+          if (!decoded) return "";
+          const key = `${placeId}|${kind}`;
+          nextMediaMap.set(key, decoded);
+          return `/api/place-media/${encodeURIComponent(placeId)}/${kind}`;
+        };
+
         const baseRecords = (queryRes.rows || []).map((row: any) => {
           let pData: any = {};
           try { pData = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {}); } catch(e){}
           const placeId = String(row.id || '').toLowerCase().trim();
-          const effectiveBanner = (!isBadBanner(row.bannerUrl) ? row.bannerUrl : "")
+          const rawEffectiveBanner = (!isBadBanner(row.bannerUrl) ? row.bannerUrl : "")
             || (!isBadBanner(pData.bannerUrl) ? pData.bannerUrl : "")
             || (!isBadBanner(pData.ogImage) ? pData.ogImage : "")
             || (!isBadBanner(pData.photo) ? pData.photo : "")
             || (KNOWN_BRAND_BANNERS[placeId] ? KNOWN_BRAND_BANNERS[placeId] : "");
 
-          const effectiveLogo = (!isGenericOrPlaceholderLogo(row.logoUrl) && !isFaviconUrl(row.logoUrl) ? row.logoUrl : "")
+          const rawEffectiveLogo = (!isGenericOrPlaceholderLogo(row.logoUrl) && !isFaviconUrl(row.logoUrl) ? row.logoUrl : "")
             || (!isGenericOrPlaceholderLogo(pData.logoUrl) && !isFaviconUrl(pData.logoUrl) ? pData.logoUrl : "")
             || (!isGenericOrPlaceholderLogo(pData.avatarUrl) && !isFaviconUrl(pData.avatarUrl) ? pData.avatarUrl : "")
             || (KNOWN_BRAND_LOGOS[placeId] ? KNOWN_BRAND_LOGOS[placeId] : "");
 
-          const { reviews: _strippedReviews, ...leanPlaceData } = pData;
+          const effectiveLogo = offloadLargeDataUri(placeId, "logo", rawEffectiveLogo);
+          const effectiveBanner = offloadLargeDataUri(placeId, "banner", rawEffectiveBanner);
+
+          const { reviews: _strippedReviews, photo: _strippedPhoto, ...leanPlaceData } = pData;
+          // Strip giant inline base64 strings from photos[] so /api/places stays feather-light
+          const rawPhotos = Array.isArray(pData.photos) ? pData.photos : [];
+          const cleanPhotos = rawPhotos
+            .filter((u: any) => typeof u === "string" && u.length > 0 && !(u.startsWith("data:image/") && u.length > 1500))
+            .slice(0, 6);
+          const finalPhotos = effectiveBanner ? Array.from(new Set([effectiveBanner, ...cleanPhotos])) : cleanPhotos;
+
           return {
             id: row.id,
             name: row.name,
@@ -27118,7 +27224,7 @@ app.post("/api/videos/save-review", async (req, res) => {
             ogImage: effectiveBanner,
             brandDomain: row.brandDomain || pData.brandDomain || row.id,
             website: row.website || pData.website,
-            photos: effectiveBanner ? Array.from(new Set([effectiveBanner, ...(pData.photos || [])])) : (pData.photos || [])
+            photos: finalPhotos
           };
         });
         const publicPlaces = baseRecords.map((rec: any) => sanitizePublicPlaceRecord(rec, null));
@@ -27127,6 +27233,7 @@ app.post("/api/videos/save-review", async (req, res) => {
         placesApiCache.baseRecords = baseRecords;
         placesApiCache.publicJsonBuf = publicJsonBuf;
         placesApiCache.publicGzipBuf = publicGzipBuf;
+        placesApiCache.mediaMap = nextMediaMap;
         placesApiCache.fetchedAt = Date.now();
         return baseRecords;
       } finally {
@@ -27135,6 +27242,39 @@ app.post("/api/videos/save-review", async (req, res) => {
     })();
     return placesApiCache.refreshPromise;
   };
+
+  // Serve offloaded place logos/banners as CDN-cacheable binary assets (eliminates 565KB+ base64 JSON bloat)
+  app.get("/api/place-media/:id/:kind", async (req, res) => {
+    try {
+      const placeId = String(req.params.id || "").toLowerCase().trim();
+      const kind = String(req.params.kind || "").toLowerCase().trim();
+      if (!placeId || (kind !== "logo" && kind !== "banner")) {
+        return res.status(400).type("text/plain").send("Invalid media request");
+      }
+      if (!placesApiCache.fetchedAt) {
+        await fetchAndCachePlacesFromDb();
+      }
+      const entry = placesApiCache.mediaMap.get(`${placeId}|${kind}`);
+      if (!entry) {
+        return res.status(404).type("text/plain").send("Media not found");
+      }
+      res.setHeader("Content-Type", entry.contentType);
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      if (entry.contentType.includes("svg")) {
+        res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'");
+      }
+      res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+      res.setHeader("ETag", entry.etag);
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      if (req.headers["if-none-match"] === entry.etag) {
+        return res.status(304).end();
+      }
+      res.setHeader("Content-Length", String(entry.buf.length));
+      return res.status(200).send(entry.buf);
+    } catch {
+      return res.status(500).type("text/plain").send("Media error");
+    }
+  });
 
   (globalThis as any).__invalidatePlacesApiCache = () => {
     placesApiCache.fetchedAt = 0;

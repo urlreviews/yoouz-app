@@ -1221,18 +1221,21 @@ export function useFeedPagination() {
     }
 
     // Initial load (silent background sync so page loads instantly for cold starts)
+    let lastFeedSyncAt = Date.now();
     loadData(1, true);
 
-    // Live background polling (every 12 seconds) as backup synchronization
+    // Backup synchronization every 60 seconds (live SSE /api/videos/stream pushes instant updates)
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible' && (typeof navigator === "undefined" || navigator.onLine)) {
+        lastFeedSyncAt = Date.now();
         loadData(1, true);
       }
-    }, 12000);
+    }, 60000);
 
-    // Immediate refresh on tab focus / app resume / network online
+    // Debounced refresh on tab focus / app resume (at most once per 10s)
     const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible' && (typeof navigator === "undefined" || navigator.onLine)) {
+      if (document.visibilityState === 'visible' && (typeof navigator === "undefined" || navigator.onLine) && Date.now() - lastFeedSyncAt > 10000) {
+        lastFeedSyncAt = Date.now();
         loadData(1, true);
       }
     };

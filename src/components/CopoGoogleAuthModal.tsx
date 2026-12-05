@@ -5,7 +5,7 @@ import { CountrySelector } from "./CountrySelector";
 import { SearchableComboSelector } from "./SearchableComboSelector";
 import { locationData } from "../utils/locationData";
 import { KNOWN_COMMUNITY_USERS, unrecordDeletedUsersInLocalStorage, unrecordDeactivatedUsersInLocalStorage, updateUserRegistry } from "../utils/placeUtils";
-import { cachedCountry, cachedState, cachedCity } from "../utils/locationCache";
+import { cachedCountry, cachedState, cachedCity, useGeoLocationReady } from "../utils/locationCache";
 import { useSwipeDownToDismiss } from "../hooks/useSwipeDownToDismiss";
 import { useLanguage } from "../i18n/LanguageContext";
 import { sendWelcomeNotificationForNewUser } from "../lib/socialSync";
@@ -170,6 +170,8 @@ export const CopoAuthPrompt: React.FC<{
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>("");
 
+  const geoReady = useGeoLocationReady(Boolean(country));
+
   const locationOptions = useMemo(() => {
     if (!country) return { isoCode: "", statesObj: [], stateOptions: [], hasStates: false, uniqueCityOptions: [] };
     const selectedCountryObj = cachedCountry.getAllCountries().find(c => c.name === country);
@@ -197,7 +199,7 @@ export const CopoAuthPrompt: React.FC<{
 
     const uniqueCityOptions = Array.from(new Set(cityOptions));
     return { isoCode, statesObj, stateOptions, hasStates, uniqueCityOptions };
-  }, [country, stateRegion]);
+  }, [country, stateRegion, geoReady]);
 
   const copy = getAuthContextCopy(intent, customTitle, customSubtitle);
 

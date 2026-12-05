@@ -3538,15 +3538,18 @@ export function App() {
       }
     };
 
+    let lastUsersFetchAt = Date.now();
     fetchAllUsers();
     const interval = setInterval(() => {
       if (document.visibilityState === "visible" && (typeof navigator === "undefined" || navigator.onLine)) {
+        lastUsersFetchAt = Date.now();
         fetchAllUsers();
       }
-    }, 20000);
+    }, 90000);
 
     const handleUsersRefresh = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && Date.now() - lastUsersFetchAt > 15000) {
+        lastUsersFetchAt = Date.now();
         fetchAllUsers();
       }
     };

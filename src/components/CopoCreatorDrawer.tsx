@@ -55,7 +55,7 @@ import { CountrySelector } from "./CountrySelector";
 import { SearchableComboSelector } from "./SearchableComboSelector";
 import { countries } from "../utils/countries";
 import { locationData } from "../utils/locationData";
-import { Country, State, City } from "country-state-city";
+import { cachedCountry as Country, cachedState as State, cachedCity as City, useGeoLocationReady } from "../utils/locationCache";
 import { generateGoogleLetterAvatarSvg, getFirstLetter, getAvatarColor, getAdaptiveBannerPalette } from "../lib/avatar";
 import { triggerHaptic } from "../utils/haptics";
 import { useSwipeDownToDismiss } from "../hooks/useSwipeDownToDismiss";
@@ -118,6 +118,7 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
 }) => {
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  useGeoLocationReady(isEditModalOpen);
   const [isLangModalOpen, setIsLangModalOpen] = useState(false);
   const { t, currentLanguageMeta } = useLanguage();
   const [isSettingsMenuOpen, setIsSettingsMenuOpen] = useState(false);

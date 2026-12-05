@@ -115,13 +115,12 @@ export function scheduleCoreChunkWarmup(): () => void {
     "report",
   ];
 
-  // Tier 3 (320ms): Secondary modals & views (language picker, notification settings, compare, handoff, map)
+  // Tier 3 (320ms): Secondary modals (language picker, notification settings, compare, handoff)
   const tier3: PrefetchChunkKey[] = [
     "language",
     "notif_settings",
     "compare",
     "handoff",
-    "map",
   ];
 
   const runTier = (keys: PrefetchChunkKey[]) => {

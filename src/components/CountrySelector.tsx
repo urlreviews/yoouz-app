@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { ChevronDown, Search, Check, Globe } from "lucide-react";
 import { countries as oldCountries, getCountryDialInfo } from "../utils/countries";
-import { cachedCountry } from "../utils/locationCache";
+import { cachedCountry, useGeoLocationReady } from "../utils/locationCache";
 import { matchCountryMultilingual } from "../utils/multilingualLocations";
 
 interface CountrySelectorProps {
@@ -14,6 +14,7 @@ export const CountrySelector: React.FC<CountrySelectorProps> = ({ value, onChang
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
+  useGeoLocationReady(isOpen);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -29,7 +30,8 @@ export const CountrySelector: React.FC<CountrySelectorProps> = ({ value, onChang
     };
   }, [isOpen]);
 
-  const allCountryNames = cachedCountry.getAllCountries().map(c => c.name);
+  const loadedCountries = cachedCountry.getAllCountries();
+  const allCountryNames = loadedCountries.length > 0 ? loadedCountries.map(c => c.name) : oldCountries;
   const filteredCountries = allCountryNames.filter((country) =>
     matchCountryMultilingual(country, search)
   );
