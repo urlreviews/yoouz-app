@@ -10,7 +10,8 @@ import { resolveVideoPosterUrl, toCardPhotoUrl } from "../utils/videoUtils";
 import { useLanguage } from "../i18n/LanguageContext";
 import { getRoundedRating } from "./CopoStarRating";
 import { isPurgedItem } from "../hooks/useFeedPagination";
-import { preloadImage, preloadAllReviewPhotos, preloadBusinessAssets } from "../utils/preloadUtils";
+import { preloadImage, preloadAllReviewPhotos, preloadBusinessAssets, preloadCategoryReviews, isImagePreloaded } from "../utils/preloadUtils";
+import { prefetchChunk } from "../utils/chunkPrefetcher";
 import { CANONICAL_CATEGORIES, CanonicalCategoryId, ConcreteCategoryId, classifyBusinessCategory, selectDiverseTrendingReviews, isGenericCategory, isSeededReviewId } from "../utils/categoryUtils";
 
 interface CopoHomePageProps {
@@ -83,7 +84,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
   const [isResolvingPlace, setIsResolvingPlace] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(Boolean(autoFocusSearch));
-  const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 1024 : false));
+  const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 768 : false));
   const [isFocused, setIsFocused] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -110,18 +111,46 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
   }, [isMobile, isMobileSearchOpen, showDropdown, isFocused, setIsSearchActive]);
 
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 1024);
+    const checkMobile = () => setIsMobile(window.innerWidth < 768);
     checkMobile();
     window.addEventListener("resize", checkMobile);
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
+
+  // Instant reset when user clicks the Yoouz Logo or Discover while already on Home
+  useEffect(() => {
+    const handleHomeReset = () => {
+      setActiveCategory("all");
+      setQuery("");
+      setSuggestions([]);
+      setShowDropdown(false);
+      setSelectedIndex(-1);
+      setIsMobileSearchOpen(false);
+      try {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } catch {}
+      if (!isMobile && searchInputRef.current) {
+        try {
+          searchInputRef.current.focus({ preventScroll: true });
+        } catch {
+          searchInputRef.current.focus();
+        }
+        setIsFocused(true);
+      }
+    };
+    window.addEventListener("yoouz:home-reset", handleHomeReset);
+    return () => window.removeEventListener("yoouz:home-reset", handleHomeReset);
+  }, [isMobile]);
 
 
   useEffect(() => {
     setSelectedIndex(-1);
   }, [suggestions]);
 
-  // Global keyboard shortcut to focus search (/ or Cmd+K) and dismiss dropdown (Escape)
+  // Global keyboard shortcut:
+  // - Escape dismisses dropdown
+  // - "/" or Cmd/Ctrl+K focuses search
+  // - On Desktop homepage: typing ANY letter/number immediately focuses the search input so typing never requires an extra click
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && showDropdown) {
@@ -133,16 +162,60 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
         return;
       }
       const activeEl = document.activeElement;
-      const isInput = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || (activeEl as HTMLElement).isContentEditable);
-      
+      const isInput = activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT" || (activeEl as HTMLElement).isContentEditable);
+
       if ((e.key === "/" && !isInput) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        searchInputRef.current?.focus({ preventScroll: true });
+        return;
+      }
+
+      // Desktop instant type-to-search: start typing anywhere on homepage without clicking the search bar first
+      if (
+        !isMobile &&
+        !isInput &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.length === 1 &&
+        e.key !== " " &&
+        searchInputRef.current &&
+        !document.querySelector('[role="dialog"]')
+      ) {
+        isDropdownDismissedRef.current = false;
+        try {
+          searchInputRef.current.focus({ preventScroll: true });
+        } catch {
+          searchInputRef.current.focus();
+        }
+        setIsFocused(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [showDropdown]);
+  }, [showDropdown, isMobile]);
+
+  // Desktop homepage: place cursor in search bar immediately on mount so user can type instantly without clicking
+  useEffect(() => {
+    if (isMobile || typeof window === "undefined") return;
+    const focusTimer = window.setTimeout(() => {
+      const activeEl = document.activeElement;
+      const isBusy =
+        activeEl &&
+        (activeEl.tagName === "INPUT" ||
+          activeEl.tagName === "TEXTAREA" ||
+          activeEl.tagName === "SELECT" ||
+          (activeEl as HTMLElement).isContentEditable);
+      if (!isBusy && !document.querySelector('[role="dialog"]') && searchInputRef.current) {
+        try {
+          searchInputRef.current.focus({ preventScroll: true });
+        } catch {
+          searchInputRef.current.focus();
+        }
+      }
+    }, 80);
+    return () => window.clearTimeout(focusTimer);
+  }, [isMobile]);
 
   // Auto-focus search input synchronously when requested (e.g. tapping Search or Review on mobile, tablet, or desktop)
   useLayoutEffect(() => {
@@ -188,11 +261,54 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       .sort((a, b) => getReviewTime(b) - getReviewTime(a));
   }, [videos]);
 
-  // Precompute normalized category classification for every trending review (fast O(1) lookup)
+  // O(1) indexed lookup map for places by id & clean domain (eliminates repeated O(N*M) places.find scans)
+  const placeIndex = useMemo(() => {
+    const byKey = new Map<string, Place>();
+    for (const p of places) {
+      if (!p) continue;
+      if (p.id) {
+        const idKey = p.id.trim().toLowerCase().replace(/^www\d*\./i, "");
+        if (idKey && !byKey.has(idKey)) byKey.set(idKey, p);
+      }
+      const dom = extractCleanDomain(p.brandDomain || p.website || p.id || "");
+      if (dom) {
+        const domKey = dom.toLowerCase();
+        if (!byKey.has(domKey)) byKey.set(domKey, p);
+      }
+    }
+    return byKey;
+  }, [places]);
+
+  const findMatchedPlaceFast = useCallback(
+    (v: VideoReview): Place | undefined => {
+      const pid = (v.placeId || "").trim().toLowerCase().replace(/^www\d*\./i, "");
+      if (pid) {
+        const hit = placeIndex.get(pid);
+        if (hit) return hit;
+      }
+      const dom = extractCleanDomain(v.placeWebsite || v.placeId || "");
+      if (dom) {
+        const hit = placeIndex.get(dom.toLowerCase());
+        if (hit) return hit;
+      }
+      return places.find((p) => isPlaceReviewMatch(v, p));
+    },
+    [placeIndex, places]
+  );
+
+  // Precompute matched Place + normalized category for every trending review once in O(N)
+  const reviewPlaceMap = useMemo(() => {
+    const map = new Map<string, Place | undefined>();
+    for (const v of trendingVideos) {
+      map.set(v.id, findMatchedPlaceFast(v));
+    }
+    return map;
+  }, [trendingVideos, findMatchedPlaceFast]);
+
   const reviewCategoryMap = useMemo(() => {
     const map = new Map<string, ReturnType<typeof classifyBusinessCategory>>();
     for (const v of trendingVideos) {
-      const matchedPlace = places.find((p) => isPlaceReviewMatch(v, p));
+      const matchedPlace = reviewPlaceMap.get(v.id);
       const dom = extractCleanDomain(matchedPlace?.brandDomain || matchedPlace?.website || v.placeWebsite || v.placeId || "") || "";
       const rawCat = (!isGenericCategory(matchedPlace?.category) ? matchedPlace?.category : "") || (!isGenericCategory(v.placeCategory) ? v.placeCategory : "") || matchedPlace?.category || v.placeCategory || "";
       const info = classifyBusinessCategory({
@@ -204,7 +320,20 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       map.set(v.id, info);
     }
     return map;
-  }, [trendingVideos, places]);
+  }, [trendingVideos, reviewPlaceMap]);
+
+  // Pre-bucket reviews per category for instant O(1) hover preloading & switching
+  const reviewsByCategory = useMemo(() => {
+    const buckets = new Map<CanonicalCategoryId, VideoReview[]>();
+    buckets.set("all", trendingVideos);
+    for (const v of trendingVideos) {
+      const cid = (reviewCategoryMap.get(v.id)?.canonicalId || "services") as CanonicalCategoryId;
+      const arr = buckets.get(cid);
+      if (arr) arr.push(v);
+      else buckets.set(cid, [v]);
+    }
+    return buckets;
+  }, [trendingVideos, reviewCategoryMap]);
 
   // Filtered & category-diverse trending reviews ("All" ALWAYS puts all real user photo reviews first in newest-first order)
   const displayedTrendingVideos = useMemo(() => {
@@ -217,9 +346,9 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
     );
   }, [trendingVideos, reviewCategoryMap, activeCategory]);
 
-  // Verified places in the currently selected category (used if a category has 0 photo reviews yet)
+  // Verified places in the currently selected category (ONLY computed if a category actually has 0 photo reviews)
   const categoryFallbackPlaces = useMemo(() => {
-    if (activeCategory === "all") return [];
+    if (activeCategory === "all" || displayedTrendingVideos.length > 0) return [];
     const seen = new Set<string>();
     const out: Array<{ place: Place; badgeLabel: string; specificCategory: string; domain: string }> = [];
     for (const p of places) {
@@ -238,7 +367,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       if (out.length >= 6) break;
     }
     return out;
-  }, [places, activeCategory]);
+  }, [places, activeCategory, displayedTrendingVideos.length]);
 
   // Tactile domain hint chips for mobile search overlay (strictly category-diverse iconic examples)
   const suggestedDomains = useMemo(() => {
@@ -247,7 +376,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
     const seen = new Set<string>();
     const seenCats = new Set<string>();
     for (const v of displayedTrendingVideos) {
-      const matched = places.find((p) => isPlaceReviewMatch(v, p));
+      const matched = reviewPlaceMap.get(v.id);
       const dom = extractCleanDomain(matched?.brandDomain || matched?.website || v.placeWebsite || v.placeId || "");
       const cat = reviewCategoryMap.get(v.id)?.canonicalId || "services";
       if (dom && dom.includes(".") && !dom.includes("yoouz") && !seen.has(dom.toLowerCase()) && !seenCats.has(cat)) {
@@ -265,7 +394,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       }
     }
     return found.slice(0, 4);
-  }, [displayedTrendingVideos, places, reviewCategoryMap]);
+  }, [displayedTrendingVideos, reviewPlaceMap, reviewCategoryMap]);
 
   const activeCategoryMeta = useMemo(
     () => CANONICAL_CATEGORIES.find((c) => c.id === activeCategory) || CANONICAL_CATEGORIES[0],
@@ -314,14 +443,19 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
     return `${Math.max(1, Math.floor(days / 365))}y`;
   }, []);
 
-  // Background-warm trending review photos smoothly after initial paint
+  // Background-warm ALL trending review card photos & logos in category-interleaved waves
+  // so clicking ANY category (Hotels, Restaurants, Products, Auto, etc.) renders in 0ms
   useEffect(() => {
     if (trendingVideos.length === 0) return;
     const timer = setTimeout(() => {
-      preloadAllReviewPhotos(trendingVideos.slice(0, 16), 6);
-    }, 800);
+      preloadAllReviewPhotos(
+        trendingVideos,
+        10,
+        (v) => reviewCategoryMap.get(v.id)?.canonicalId || "all"
+      );
+    }, 120);
     return () => clearTimeout(timer);
-  }, [trendingVideos]);
+  }, [trendingVideos, reviewCategoryMap]);
 
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
@@ -594,7 +728,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
         logoUrl:
           (existingPlace?.logoUrl && !isGenericOrPlaceholderLogo(existingPlace.logoUrl) ? existingPlace.logoUrl : "") ||
           KNOWN_BRAND_LOGOS[directDomain] ||
-          `/api/favicon?domain=${encodeURIComponent(directDomain)}`,
+          `/api/favicon/${encodeURIComponent(directDomain)}`,
         category: existingPlace?.category || "Website",
         address: existingPlace?.city || existingPlace?.address || ""
       });
@@ -642,7 +776,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           logoUrl:
             (p.logoUrl && !isGenericOrPlaceholderLogo(p.logoUrl) ? p.logoUrl : "") ||
             (pDomLow && KNOWN_BRAND_LOGOS[pDomLow] ? KNOWN_BRAND_LOGOS[pDomLow] : "") ||
-            (pDomLow ? `/api/favicon?domain=${encodeURIComponent(pDomLow)}` : ""),
+            (pDomLow ? `/api/favicon/${encodeURIComponent(pDomLow)}` : ""),
           category: p.category || "Business",
           address: p.city || p.address || ""
         });
@@ -663,7 +797,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           logoUrl:
             (v.placeLogoUrl && !isGenericOrPlaceholderLogo(v.placeLogoUrl) ? v.placeLogoUrl : "") ||
             (vDomLow && KNOWN_BRAND_LOGOS[vDomLow] ? KNOWN_BRAND_LOGOS[vDomLow] : "") ||
-            (vDomLow ? `/api/favicon?domain=${encodeURIComponent(vDomLow)}` : ""),
+            (vDomLow ? `/api/favicon/${encodeURIComponent(vDomLow)}` : ""),
           category: "Business"
         });
       }
@@ -685,7 +819,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           id: domLow,
           title: officialName,
           domain: domLow,
-          logoUrl: KNOWN_BRAND_LOGOS[domLow] || `/api/favicon?domain=${encodeURIComponent(domLow)}`,
+          logoUrl: KNOWN_BRAND_LOGOS[domLow] || `/api/favicon/${encodeURIComponent(domLow)}`,
           category: "Brand"
         });
       }
@@ -1240,6 +1374,8 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           {!onClose && (
             <button
               type="button"
+              onTouchStart={() => prefetchChunk("notifications")}
+              onPointerEnter={() => prefetchChunk("notifications")}
               onClick={onOpenNotifications}
               className="relative w-11 h-11 rounded-full flex items-center justify-center text-zinc-200 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
               aria-label={t("nav.notifications", "Notifications")}
@@ -1254,6 +1390,8 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           {!onClose && onOpenMenu && (
             <button
               type="button"
+              onTouchStart={() => prefetchChunk("more")}
+              onPointerEnter={() => prefetchChunk("more")}
               onClick={onOpenMenu}
               className="w-11 h-11 rounded-full flex items-center justify-center text-zinc-200 hover:text-white hover:bg-white/[0.06] active:scale-95 transition-all cursor-pointer"
               aria-label={t("nav.openMenu", "Open menu")}
@@ -1325,6 +1463,38 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           <div className="relative">
             <form onSubmit={handleSearchSubmit} className="w-full" autoComplete="off" role="search" action="#" noValidate>
               <div
+                onPointerEnter={(e) => {
+                  // Desktop magnetic search focus: the instant the mouse enters the search bar,
+                  // activate the blinking cursor so the user can start typing immediately without even clicking
+                  if (
+                    e.pointerType === "mouse" &&
+                    !isMobile &&
+                    searchInputRef.current &&
+                    document.activeElement !== searchInputRef.current &&
+                    !document.querySelector('[role="dialog"]')
+                  ) {
+                    isDropdownDismissedRef.current = false;
+                    try {
+                      searchInputRef.current.focus({ preventScroll: true });
+                    } catch {
+                      searchInputRef.current.focus();
+                    }
+                    setIsFocused(true);
+                  }
+                }}
+                onMouseDown={(e) => {
+                  if (!isMobile && !(e.target as HTMLElement)?.closest("button")) {
+                    isDropdownDismissedRef.current = false;
+                    if (searchInputRef.current && document.activeElement !== searchInputRef.current) {
+                      try {
+                        searchInputRef.current.focus({ preventScroll: true });
+                      } catch {
+                        searchInputRef.current.focus();
+                      }
+                      setIsFocused(true);
+                    }
+                  }
+                }}
                 onClick={() => {
                   if (isMobile) {
                     flushSync(() => {
@@ -1333,7 +1503,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                     const overlayInput = document.getElementById("yoouz-mobile-search-input") as HTMLInputElement | null;
                     overlayInput?.focus();
                   } else {
-                    searchInputRef.current?.focus();
+                    searchInputRef.current?.focus({ preventScroll: true });
                   }
                 }}
                 className={`relative flex items-center w-full bg-white/[0.045] hover:bg-white/[0.065] backdrop-blur-2xl border rounded-full pl-4 sm:pl-5 pr-1.5 sm:pr-2 py-1.5 sm:py-2 shadow-[0_20px_54px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] transition-all duration-200 cursor-text ${
@@ -1459,7 +1629,17 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                         key={`${item.id || item.domain || item.title}-${idx}`}
                         ref={(el) => { itemRefs.current[idx] = el; }}
                         type="button"
-                        onMouseEnter={() => setSelectedIndex(idx)}
+                        onMouseEnter={() => {
+                          setSelectedIndex(idx);
+                          prefetchChunk(item.isCreator ? "creator" : "place");
+                          if (!item.isCreator) {
+                            const domKey = (item.domain || "").toLowerCase();
+                            preloadBusinessAssets(item.logoUrl, domKey ? KNOWN_BRAND_BANNERS[domKey] : undefined);
+                          }
+                        }}
+                        onTouchStart={() => {
+                          prefetchChunk(item.isCreator ? "creator" : "place");
+                        }}
                         onClick={() => handleSelectSuggestion(item)}
                         className={`w-full px-3 py-2.5 rounded-[14px] flex items-center gap-3.5 transition-colors text-left cursor-pointer group ${
                           isActive ? "bg-white/[0.09] text-white" : "hover:bg-white/[0.06]"
@@ -1665,6 +1845,18 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                       type="button"
                       data-category-pill={cat.id}
                       aria-pressed={isSelected}
+                      onPointerEnter={() => {
+                        const catReviews = reviewsByCategory.get(cat.id);
+                        if (catReviews && catReviews.length > 0) {
+                          preloadCategoryReviews(catReviews, 12);
+                        }
+                      }}
+                      onTouchStart={() => {
+                        const catReviews = reviewsByCategory.get(cat.id);
+                        if (catReviews && catReviews.length > 0) {
+                          preloadCategoryReviews(catReviews, 12);
+                        }
+                      }}
                       onClick={() => setActiveCategory(cat.id)}
                       className={`inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-[7px] rounded-full text-[12.5px] sm:text-[13px] tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-150 active:scale-95 cursor-pointer border ${
                         isSelected
@@ -1832,7 +2024,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                 className="flex items-stretch gap-2.5 sm:gap-3.5 w-full max-w-full flex-1 min-h-0 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x no-scrollbar pb-0 sm:pb-2 snap-x snap-mandatory scroll-smooth"
               >
                 {displayedTrendingVideos.map((video, idx) => {
-                  const matchedPlace = places.find((p) => isPlaceReviewMatch(video, p));
+                  const matchedPlace = reviewPlaceMap.get(video.id);
                   const brandDomain = extractCleanDomain(matchedPlace?.brandDomain || matchedPlace?.website || video.placeWebsite || video.placeId || "") || "";
                   const businessName = (brandDomain && KNOWN_OFFICIAL_NAMES[brandDomain.toLowerCase()]) || matchedPlace?.name || video.businessName || video.placeName || formatBusinessName(video.placeId) || "Business";
                   const brandLogoUrl = matchedPlace?.logoUrl || video.placeLogoUrl || "";
@@ -1849,7 +2041,8 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                   const wholeStars = getRoundedRating(rating);
                   const posterUrl = resolveVideoPosterUrl(video);
                   const cardPosterUrl = toCardPhotoUrl(posterUrl);
-                  const isAboveFoldCard = idx < 10;
+                  const isAboveFoldCard = idx < 10 || activeCategory !== "all";
+                  const isAlreadyWarm = isImagePreloaded(cardPosterUrl);
                   const recency = formatCompactRecency(video);
 
                   return (
@@ -1861,6 +2054,8 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                       data-category-id={catInfo.canonicalId}
                       onClick={() => onSelectVideo(video.id)}
                       onPointerEnter={() => {
+                        prefetchChunk("place");
+                        prefetchChunk("creator");
                         if (posterUrl) preloadImage(posterUrl, "high");
                         preloadBusinessAssets(
                           brandLogoUrl,
@@ -1869,6 +2064,8 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                         );
                       }}
                       onTouchStart={() => {
+                        prefetchChunk("place");
+                        prefetchChunk("creator");
                         if (posterUrl) preloadImage(posterUrl, "high");
                         preloadBusinessAssets(
                           brandLogoUrl,
@@ -1893,9 +2090,9 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                           src={cardPosterUrl}
                           alt={`${businessName} ${catInfo.badgeLabel.toLowerCase()} photo review by ${creatorFullName}`}
                           className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.035] transition-transform duration-500 ease-out z-10 pointer-events-none"
-                          loading={isAboveFoldCard ? "eager" : "lazy"}
-                          decoding={isAboveFoldCard ? "sync" : "async"}
-                          fetchPriority={isAboveFoldCard ? "high" : "low"}
+                          loading={isAboveFoldCard || isAlreadyWarm ? "eager" : "lazy"}
+                          decoding={isAboveFoldCard || isAlreadyWarm ? "sync" : "async"}
+                          fetchPriority={isAboveFoldCard ? "high" : "auto"}
                           referrerPolicy={/^https?:\/\//i.test(cardPosterUrl) ? "no-referrer" : undefined}
                           onError={(e) => {
                             const target = e.currentTarget as HTMLImageElement;
@@ -2035,6 +2232,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           <div className="flex items-center gap-4 shrink-0">
             <button
               type="button"
+              onPointerEnter={() => prefetchChunk("more")}
               onClick={() => onOpenMore?.()}
               className="hover:text-white transition-colors cursor-pointer bg-transparent border-none p-0 text-zinc-400 whitespace-nowrap"
             >
@@ -2042,6 +2240,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
             </button>
             <button
               type="button"
+              onPointerEnter={() => prefetchChunk("legal")}
               onClick={() => onOpenLegal ? onOpenLegal("privacy") : onOpenMore?.()}
               className="hover:text-white transition-colors cursor-pointer bg-transparent border-none p-0 text-zinc-400 whitespace-nowrap"
             >
@@ -2049,6 +2248,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
             </button>
             <button
               type="button"
+              onPointerEnter={() => prefetchChunk("legal")}
               onClick={() => onOpenLegal ? onOpenLegal("terms") : onOpenMore?.()}
               className="hover:text-white transition-colors cursor-pointer bg-transparent border-none p-0 text-zinc-400 whitespace-nowrap"
             >
@@ -2056,6 +2256,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
             </button>
             <button
               type="button"
+              onPointerEnter={() => prefetchChunk("business")}
               onClick={() => onOpenBusiness ? onOpenBusiness() : window.open("/business", "_blank", "noopener,noreferrer")}
               className="hover:text-white transition-colors cursor-pointer bg-transparent border-none p-0 text-zinc-300 font-medium whitespace-nowrap"
             >

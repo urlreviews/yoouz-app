@@ -4,7 +4,7 @@ import { toCardPhotoUrl } from './videoUtils';
 // Persistent in-memory decoded image cache shared with pre-hydration SSR bootstrap.
 // Pinning HTMLImageElement references in a bounded Map prevents Chrome/Safari GC
 // from evicting decoded GPU bitmaps across route/drawer transitions.
-const MAX_PINNED_IMAGES = 360;
+const MAX_PINNED_IMAGES = 520;
 
 const getGlobalImageCache = (): Map<string, HTMLImageElement> => {
   if (typeof window === 'undefined') return new Map();
@@ -168,7 +168,27 @@ const resolvePreloadLogoUrl = (review: any): string => {
   if (raw && typeof raw === 'string' && raw.trim()) {
     return getProxiedImageUrl(raw.trim()) || raw.trim();
   }
-  return dom && dom.includes('.') ? `/api/favicon?domain=${encodeURIComponent(dom)}` : '';
+  return dom && dom.includes('.') ? `/api/favicon/${encodeURIComponent(dom)}` : '';
+};
+
+/**
+ * High-priority speculative preloader for a specific category pill on hover/touchstart.
+ * Fires before the click completes so switching categories paints on frame 0 with zero loading.
+ */
+export const preloadCategoryReviews = (reviews: any[], maxCards = 12) => {
+  if (!Array.isArray(reviews) || reviews.length === 0 || typeof window === 'undefined') return;
+  const urls: string[] = [];
+  const limit = Math.min(reviews.length, maxCards);
+  for (let i = 0; i < limit; i++) {
+    const r = reviews[i];
+    if (!r) continue;
+    const rawPhoto = r.photoUrl || r.photoDataUrl || r.thumbnailUrl;
+    const cardPhoto = rawPhoto && typeof rawPhoto === 'string' ? toCardPhotoUrl(rawPhoto.trim()) : '';
+    const logo = resolvePreloadLogoUrl(r);
+    if (cardPhoto) urls.push(cardPhoto);
+    if (logo) urls.push(logo);
+  }
+  preloadImageBatch(urls, 'high', Math.min(16, urls.length));
 };
 
 /**
@@ -223,17 +243,24 @@ export const preloadImageBatch = (urls: (string | null | undefined)[], priority:
 };
 
 /**
- * Preload EVERY review photo, business logo, business banner, and reviewer avatar in priority waves:
- * - Wave 0 (immediate): Top 8 logos + Top 8 ultra-light Retina ?v=card thumbnails (~15KB each)
- * - Wave 1 (+160ms): Remaining ?v=card thumbnails + remaining brand logos
- * - Wave 2 (+420ms): Full-resolution 2K HD review photos (top 10) + business banners + avatars
- * This guarantees 0ms above-the-fold card paint AND instant full-screen transitions without socket contention.
+ * Preload EVERY review card thumbnail & business logo across ALL categories in priority waves:
+ * - Wave 0 (immediate): Top 8 logos + Top 8 ultra-light Retina card WebPs (~20KB each)
+ * - Wave 1 (+70ms): First 4 cards + logos from EVERY category (Hotels, Restaurants, Auto, etc.)
+ *   so clicking ANY category pill paints instantaneously on frame 0
+ * - Wave 2 (+240ms): All remaining card thumbnails & logos
+ * - Wave 3 (after load): Full-resolution 2K HD review photos (top 12) + business banners + avatars
  */
-export const preloadAllReviewPhotos = (reviews: any[], priorityCount = 16) => {
+export const preloadAllReviewPhotos = (
+  reviews: any[],
+  priorityCount = 16,
+  getCategoryKey?: (review: any) => string
+) => {
   if (!Array.isArray(reviews) || reviews.length === 0 || typeof window === 'undefined') return;
   const immediateWave: string[] = [];
-  const cardWave: string[] = [];
+  const categoryLeadWave: string[] = [];
+  const remainingCardWave: string[] = [];
   const fullHdWave: string[] = [];
+  const categoryCounts = new Map<string, number>();
 
   for (let i = 0; i < reviews.length; i++) {
     const r = reviews[i];
@@ -246,32 +273,49 @@ export const preloadAllReviewPhotos = (reviews: any[], priorityCount = 16) => {
     const banner = bannerRaw && typeof bannerRaw === 'string' ? (getProxiedImageUrl(bannerRaw.trim()) || bannerRaw.trim()) : '';
     const avatar = r.author?.avatar || r.author?.avatarUrl;
 
+    const catKey = getCategoryKey ? (getCategoryKey(r) || 'all') : 'all';
+    const seenInCat = categoryCounts.get(catKey) || 0;
+    categoryCounts.set(catKey, seenInCat + 1);
+
     if (i < 8) {
       if (logo) immediateWave.push(logo);
       if (cardPhoto) immediateWave.push(cardPhoto);
       if (fullPhoto && fullPhoto !== cardPhoto) fullHdWave.push(fullPhoto);
       if (banner) fullHdWave.push(banner);
       if (avatar && typeof avatar === 'string' && avatar.trim()) fullHdWave.push(avatar.trim());
+    } else if (seenInCat < 4) {
+      // Interleave first 4 cards from every category right after above-the-fold cards
+      if (cardPhoto) categoryLeadWave.push(cardPhoto);
+      if (logo) categoryLeadWave.push(logo);
+      if (i < 16 && fullPhoto && fullPhoto !== cardPhoto) fullHdWave.push(fullPhoto);
+      if (banner) fullHdWave.push(banner);
     } else {
-      if (cardPhoto) cardWave.push(cardPhoto);
-      if (logo) cardWave.push(logo);
+      if (cardPhoto) remainingCardWave.push(cardPhoto);
+      if (logo) remainingCardWave.push(logo);
       if (i < 16 && fullPhoto && fullPhoto !== cardPhoto) fullHdWave.push(fullPhoto);
       if (banner) fullHdWave.push(banner);
     }
   }
 
-  // Wave 0: Ultra-light logos + Retina card WebPs (completes in ~20ms)
+  // Wave 0: Ultra-light logos + above-the-fold Retina card WebPs (~160KB total)
   preloadImageBatch(immediateWave, 'high', Math.min(priorityCount, immediateWave.length || 16));
 
-  // Wave 1: Off-screen card thumbnails & remaining logos after initial paint settles
-  if (cardWave.length > 0) {
+  // Wave 1: Top 4 cards & logos for EVERY category so category switching is 0ms
+  if (categoryLeadWave.length > 0) {
     setTimeout(() => {
-      preloadImageBatch(cardWave, 'auto', 6);
-    }, 160);
+      preloadImageBatch(categoryLeadWave, 'auto', 10);
+    }, 70);
   }
 
-  // Wave 2: Full-res 2K HD photos + profile banners strictly AFTER page load settles
-  // so zero heavy HD bytes ever compete with above-the-fold card paint on cellular networks
+  // Wave 2: All remaining off-screen card thumbnails & logos
+  if (remainingCardWave.length > 0) {
+    setTimeout(() => {
+      preloadImageBatch(remainingCardWave, 'auto', 8);
+    }, 240);
+  }
+
+  // Wave 3: Full-res 2K HD photos + profile banners strictly AFTER page load settles
+  // so zero heavy HD bytes ever compete with card paint on cellular networks
   if (fullHdWave.length > 0) {
     const startHdWave = () => {
       setTimeout(() => {

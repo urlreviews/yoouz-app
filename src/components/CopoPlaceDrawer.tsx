@@ -891,7 +891,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                   ? place.logoUrl
                   : (isDataLogoValid
                     ? data.logo
-                    : (resolvedDomainForLogo ? `/api/favicon?domain=${encodeURIComponent(resolvedDomainForLogo)}` : (place.logoUrl || "")));
+                    : (resolvedDomainForLogo ? `/api/favicon/${encodeURIComponent(resolvedDomainForLogo)}` : (place.logoUrl || "")));
 
                 if (isRealPhoto(resolvedBanner)) {
                   setFetchedBannerUrl(resolvedBanner);
@@ -1108,7 +1108,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
   const fallbackBrandBannerUrl = React.useMemo(() => {
     const key = (drawerDomain || place.brandDomain || place.id || displayedPlaceName || "").trim();
     if (!key) return "";
-    return `/api/brand-banner/${encodeURIComponent(key)}?v=2`;
+    return `/api/brand-banner/${encodeURIComponent(key)}`;
   }, [drawerDomain, place.brandDomain, place.id, displayedPlaceName]);
 
   const hasAuthenticPhoto = allPhotos.length > 0;
@@ -1237,7 +1237,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
 
     // Priority 3: Live website official logo & favicon extractor (/api/favicon scrapes the official website logo first, and falls back to the website's favicon — NEVER the banner)
     if (drawerDomain && drawerDomain.includes(".")) {
-      return `/api/favicon?domain=${encodeURIComponent(drawerDomain)}`;
+      return `/api/favicon/${encodeURIComponent(drawerDomain)}`;
     }
 
     if (fetchedLogoUrl && !isSameAsBannerUrl(fetchedLogoUrl) && !isBrokenSvg(fetchedLogoUrl)) return fetchedLogoUrl;

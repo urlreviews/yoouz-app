@@ -18,7 +18,8 @@ import {
 } from "lucide-react";
 import { VideoReview } from "../types";
 import { formatRecordedDate } from "../utils/dateUtils";
-import { resolvePlayableVideoSource, resolveVideoPosterUrl, normalizeVideoUrl, releaseVideoHardwareDecoder, isPhotoReview } from "../utils/videoUtils";
+import { resolvePlayableVideoSource, resolveVideoPosterUrl, toCardPhotoUrl, normalizeVideoUrl, releaseVideoHardwareDecoder, isPhotoReview } from "../utils/videoUtils";
+import { preloadImage, isImagePreloaded } from "../utils/preloadUtils";
 import { useGlobalMute, ensureSharedAudioContextUnlocked } from "../hooks/useGlobalMute";
 import { getVideoBlobFromIndexedDB } from "../lib/videoStorage";
 import { getSafeAvatarUrl, formatCityCountry } from "../utils/placeUtils";
@@ -310,17 +311,29 @@ export const GoogleVideoReviewCard: React.FC<GoogleVideoReviewCardProps> = ({
                 }}
                 className="w-full h-full object-cover"
               />
-            ) : (
+            ) : (() => {
+              const fullPhotoUrl = review.photoUrl || resolveVideoPosterUrl(review);
+              const cardPhotoUrl = toCardPhotoUrl(fullPhotoUrl) || fullPhotoUrl;
+              const isExternal = /^https?:\/\//i.test(cardPhotoUrl || "");
+              const isWarm = isImagePreloaded(cardPhotoUrl);
+              return (
               <div
                 className="w-full h-full relative"
+                onPointerEnter={() => {
+                  if (fullPhotoUrl) preloadImage(fullPhotoUrl, "high");
+                }}
+                onTouchStart={() => {
+                  if (fullPhotoUrl) preloadImage(fullPhotoUrl, "high");
+                }}
                 onClick={() => (isPhoto ? onOpenVideoModal(review) : toggleInlinePlay)}
               >
                 <img
-                  src={review.photoUrl || resolveVideoPosterUrl(review)}
+                  src={cardPhotoUrl}
                   alt={`${review.placeName || "Business"} photo review`}
                   className="w-full h-full object-cover"
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
+                  loading="eager"
+                  decoding={isWarm ? "sync" : "async"}
+                  referrerPolicy={isExternal ? "no-referrer" : undefined}
                 />
                 {!isPhoto && (
                   <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/10 transition-colors">
@@ -330,7 +343,8 @@ export const GoogleVideoReviewCard: React.FC<GoogleVideoReviewCardProps> = ({
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* Overlay Info */}
             <div

@@ -160,9 +160,9 @@ export const CopoBrandLogo: React.FC<CopoBrandLogoProps> = ({
       }
     }
 
-    // 3. Live website official logo & favicon extractor (/api/favicon)
+    // 3. Live website official logo & favicon extractor (/api/favicon/:domain)
     if (cleanDomain && cleanDomain.includes(".")) {
-      candidates.push(`/api/favicon?domain=${encodeURIComponent(cleanDomain)}`);
+      candidates.push(`/api/favicon/${encodeURIComponent(cleanDomain)}`);
     }
 
     // 4. Fallback explicit logoUrl if it was a favicon or icon (and not a banner copy)

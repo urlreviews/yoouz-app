@@ -5,6 +5,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+button, a, [role="button"], input, textarea, select {
+  touch-action: manipulation;
+}
+
 html, body {
   position: fixed;
   inset: 0;

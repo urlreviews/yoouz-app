@@ -586,10 +586,10 @@ export const PICO_LOGO_DATA_URI = `data:image/svg+xml;charset=utf-8,${encodeURIC
 
 // High-fidelity vector logos for verified businesses
 export const KNOWN_BRAND_LOGOS: Record<string, string> = {
-  "anthoscapital.com": "/api/favicon?domain=anthoscapital.com",
-  "www.anthoscapital.com": "/api/favicon?domain=anthoscapital.com",
-  "anthos capital": "/api/favicon?domain=anthoscapital.com",
-  "anthos": "/api/favicon?domain=anthoscapital.com",
+  "anthoscapital.com": "/api/favicon/anthoscapital.com",
+  "www.anthoscapital.com": "/api/favicon/anthoscapital.com",
+  "anthos capital": "/api/favicon/anthoscapital.com",
+  "anthos": "/api/favicon/anthoscapital.com",
   "allincapital.vc": ALL_IN_CAPITAL_LOGO_DATA_URI,
   "www.allincapital.vc": ALL_IN_CAPITAL_LOGO_DATA_URI,
   "allincapital": ALL_IN_CAPITAL_LOGO_DATA_URI,
@@ -1279,8 +1279,8 @@ export const KNOWN_BRAND_LOGOS: Record<string, string> = {
   "www.smok.vc": "https://www.smok.vc/wp-content/uploads/2025/03/Smok-Ventures-logo_SMOK-RED.png",
   "outlander.vc": "https://outlander.vc/wp-content/themes/outlander/assets/imgs/logo.png",
   "www.outlander.vc": "https://outlander.vc/wp-content/themes/outlander/assets/imgs/logo.png",
-  "threshold.vc": "/api/favicon?domain=threshold.vc",
-  "www.threshold.vc": "/api/favicon?domain=threshold.vc",
+  "threshold.vc": "/api/favicon/threshold.vc",
+  "www.threshold.vc": "/api/favicon/threshold.vc",
   "mcdonalds.com": "https://upload.wikimedia.org/wikipedia/commons/3/36/McDonald%27s_Golden_Arches.svg",
   "www.mcdonalds.com": "https://upload.wikimedia.org/wikipedia/commons/3/36/McDonald%27s_Golden_Arches.svg",
   "mcdonalds": "https://upload.wikimedia.org/wikipedia/commons/3/36/McDonald%27s_Golden_Arches.svg",
@@ -2164,9 +2164,9 @@ export function getCleanLogoUrl(url: string | null | undefined, domain?: string 
     }
   }
 
-  // 2. Live domain logo & favicon resolver (/api/favicon scrapes the official website logo first, and falls back to the website's favicon)
+  // 2. Live domain logo & favicon resolver (/api/favicon/:domain is CDN-cacheable by path)
   if (cleanDomain && cleanDomain.includes(".")) {
-    return `/api/favicon?domain=${encodeURIComponent(cleanDomain)}`;
+    return `/api/favicon/${encodeURIComponent(cleanDomain)}`;
   }
 
   // 3. Explicit favicon/logo URL if no domain is available (never use the banner photo as a logo)
@@ -2274,9 +2274,9 @@ export function getPlaceLogoUrl(place: Partial<Place> | null | undefined): strin
     return getProxiedImageUrl(place.avatarUrl);
   }
 
-  // 4. Live domain logo & favicon resolver (/api/favicon extracts the website's official logo first, and falls back to the website's favicon — NEVER the banner)
+  // 4. Live domain logo & favicon resolver (/api/favicon/:domain is CDN-cacheable by path — NEVER the banner)
   if (cleanDomain && cleanDomain.includes(".")) {
-    return `/api/favicon?domain=${encodeURIComponent(cleanDomain)}`;
+    return `/api/favicon/${encodeURIComponent(cleanDomain)}`;
   }
 
   return null;
@@ -2285,7 +2285,7 @@ export function getPlaceLogoUrl(place: Partial<Place> | null | undefined): strin
 export function getLiveWebsiteBannerUrl(domain?: string | null): string {
   const cleanDomain = extractDomain(domain || "");
   if (cleanDomain && cleanDomain.includes(".")) {
-    return `/api/brand-banner/${encodeURIComponent(cleanDomain)}?v=2`;
+    return `/api/brand-banner/${encodeURIComponent(cleanDomain)}`;
   }
   return "";
 }

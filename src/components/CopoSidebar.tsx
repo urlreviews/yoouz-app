@@ -12,6 +12,7 @@ import { NavSection, UserProfile } from "../types";
 import { useLanguage } from "../i18n/LanguageContext";
 const LanguageSelectorModal = lazy(() => import("./LanguageSelectorModal").then(m => ({ default: m.LanguageSelectorModal })));
 import { getSafeAvatarUrl } from "../utils/placeUtils";
+import { prefetchChunk } from "../utils/chunkPrefetcher";
 
 interface CopoSidebarProps {
   activeSection: NavSection;
@@ -58,7 +59,10 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
         <button
           id="copo-brand-logo"
           type="button"
-          onClick={() => onSelectSection("home")}
+          onClick={() => {
+            onSelectSection("home");
+            window.dispatchEvent(new CustomEvent("yoouz:home-reset"));
+          }}
           className="flex items-center gap-2 lg:gap-2.5 group cursor-pointer bg-transparent border-none p-0 shrink-0 whitespace-nowrap"
           aria-label="Yoouz Home"
         >
@@ -80,7 +84,10 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
           <button
             id="nav-btn-home"
             type="button"
-            onClick={() => onSelectSection("home")}
+            onClick={() => {
+              onSelectSection("home");
+              window.dispatchEvent(new CustomEvent("yoouz:home-reset"));
+            }}
             aria-current={isDiscoverActive ? "page" : undefined}
             className={`px-2 lg:px-3.5 py-2 rounded-full text-[13px] lg:text-[14px] tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer ${
               isDiscoverActive
@@ -95,6 +102,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-following"
             type="button"
             onClick={() => onSelectSection("following")}
+            onPointerEnter={() => prefetchChunk("following")}
+            onFocus={() => prefetchChunk("following")}
             aria-current={isFollowingActive ? "page" : undefined}
             className={`px-2 lg:px-3.5 py-2 rounded-full text-[13px] lg:text-[14px] tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer ${
               isFollowingActive
@@ -109,6 +118,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-bookmarks"
             type="button"
             onClick={() => onSelectSection("bookmarks")}
+            onPointerEnter={() => prefetchChunk("bookmarks")}
+            onFocus={() => prefetchChunk("bookmarks")}
             aria-current={isSavedActive ? "page" : undefined}
             className={`px-2 lg:px-3.5 py-2 rounded-full text-[13px] lg:text-[14px] tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer ${
               isSavedActive
@@ -123,6 +134,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-business"
             type="button"
             onClick={() => onSelectSection("business")}
+            onPointerEnter={() => prefetchChunk("business")}
+            onFocus={() => prefetchChunk("business")}
             aria-current={isBusinessActive ? "page" : undefined}
             className={`px-2 lg:px-3.5 py-2 rounded-full text-[13px] lg:text-[14px] tracking-[-0.01em] whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer ${
               isBusinessActive
@@ -141,6 +154,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-messages"
             type="button"
             onClick={() => onSelectSection("messages")}
+            onPointerEnter={() => prefetchChunk("messages")}
+            onFocus={() => prefetchChunk("messages")}
             title={t("nav.messages", "Messages")}
             aria-label={t("nav.messages", "Messages")}
             className={`relative w-9 h-9 lg:w-10 lg:h-10 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 ${
@@ -162,6 +177,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-notifications"
             type="button"
             onClick={() => onSelectSection("notifications")}
+            onPointerEnter={() => prefetchChunk("notifications")}
+            onFocus={() => prefetchChunk("notifications")}
             title={t("nav.notifications", "Notifications")}
             aria-label={t("nav.notifications", "Notifications")}
             className={`relative w-9 h-9 lg:w-10 lg:h-10 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 ${
@@ -183,6 +200,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             <button
               type="button"
               onClick={() => onOpenPasskeyModal("save")}
+              onPointerEnter={() => prefetchChunk("passkey")}
+              onFocus={() => prefetchChunk("passkey")}
               title="Save your passkey"
               className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#E8C78A]/10 hover:bg-[#E8C78A]/18 border border-[#E8C78A]/25 text-[#E8C78A] text-[12px] font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer"
             >
@@ -196,6 +215,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-profile"
             type="button"
             onClick={() => onSelectSection("profile")}
+            onPointerEnter={() => prefetchChunk("profile")}
+            onFocus={() => prefetchChunk("profile")}
             title={currentUser?.name || t("nav.profile", "Profile")}
             aria-label={t("nav.profile", "Profile")}
             className={`relative w-9 h-9 lg:w-10 lg:h-10 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 ${
@@ -228,6 +249,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="nav-btn-more"
             type="button"
             onClick={() => onSelectSection("more")}
+            onPointerEnter={() => prefetchChunk("more")}
+            onFocus={() => prefetchChunk("more")}
             title={t("nav.more", "More")}
             aria-label={t("nav.more", "More")}
             className={`w-9 h-9 lg:w-10 lg:h-10 rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 ${
@@ -244,6 +267,8 @@ export const CopoSidebar: React.FC<CopoSidebarProps> = ({
             id="sidebar-record-btn"
             type="button"
             onClick={() => onSelectSection("record_review")}
+            onPointerEnter={() => prefetchChunk("create")}
+            onFocus={() => prefetchChunk("create")}
             className="ml-1 flex items-center justify-center gap-1.5 lg:gap-2 px-3 lg:px-4 h-9 lg:h-10 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-[12.5px] lg:text-[13.5px] tracking-[-0.01em] whitespace-nowrap shrink-0 shadow-[0_4px_20px_rgba(255,255,255,0.14)] active:scale-[0.97] transition-all cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 text-zinc-950 stroke-[2.2]" />

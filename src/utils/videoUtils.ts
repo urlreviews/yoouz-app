@@ -363,8 +363,8 @@ export function resolveVideoPosterCascade(video?: VideoReview | null): string[] 
 }
 
 /**
- * Converts a full-resolution review photo URL into its ultra-fast Retina card variant (?v=card).
- * Server delivers a RAM-cached 560px Lanczos3 WebP (~12-24KB, 10x-17x smaller than 1600x2048 HD)
+ * Converts a full-resolution review photo URL into its CDN-cacheable Retina card variant (/uploads/photos/card/:filename).
+ * Server delivers a RAM-cached 560px Lanczos3 WebP (~12-28KB, 15x-25x smaller than 1600x2048 HD)
  * in <1ms so cards paint instantaneously on Desktop, Tablet & Mobile while full-screen keeps 2K HD.
  */
 export function toCardPhotoUrl(url?: string | null): string {
@@ -372,23 +372,28 @@ export function toCardPhotoUrl(url?: string | null): string {
   const trimmed = url.trim();
   if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("blob:")) return trimmed;
 
-  // Same-origin /uploads/photos/:filename -> append ?v=card (idempotent)
-  if (/^\/uploads\/photos\/[^/?#]+/i.test(trimmed)) {
-    if (/[?&]v=card\b/i.test(trimmed)) return trimmed;
-    const [base, query] = trimmed.split("?");
-    return query ? `${base}?${query}&v=card` : `${base}?v=card`;
+  // Already a path-based card URL -> normalize cleanly without query params
+  const alreadyCard = trimmed.match(/^\/uploads\/photos\/card\/([^/?#]+)/i);
+  if (alreadyCard && alreadyCard[1]) {
+    return `/uploads/photos/card/${alreadyCard[1]}`;
   }
 
-  // Bunny Pull Zone /photos/:filename -> route through RAM-cached /uploads/photos/:filename?v=card
+  // Same-origin /uploads/photos/:filename -> /uploads/photos/card/:filename
+  const localPhoto = trimmed.match(/^\/uploads\/photos\/([^/?#]+)/i);
+  if (localPhoto && localPhoto[1]) {
+    return `/uploads/photos/card/${localPhoto[1]}`;
+  }
+
+  // Bunny Pull Zone /photos/:filename -> route through RAM-cached /uploads/photos/card/:filename
   const bunnyPhotoMatch = trimmed.match(/^https?:\/\/[^/]+\.b-cdn\.net\/photos\/([^/?#]+)/i);
   if (bunnyPhotoMatch && bunnyPhotoMatch[1]) {
-    return `/uploads/photos/${bunnyPhotoMatch[1]}?v=card`;
+    return `/uploads/photos/card/${bunnyPhotoMatch[1]}`;
   }
 
-  // Absolute same-origin yoouz.com/uploads/photos/:filename -> normalize to relative ?v=card
-  const absSameOrigin = trimmed.match(/^https?:\/\/(?:www\.)?yoouz\.com(\/uploads\/photos\/[^/?#]+)/i);
+  // Absolute same-origin yoouz.com/uploads/photos/:filename -> normalize to relative /uploads/photos/card/:filename
+  const absSameOrigin = trimmed.match(/^https?:\/\/(?:www\.)?yoouz\.com\/uploads\/photos\/(?:card\/)?([^/?#]+)/i);
   if (absSameOrigin && absSameOrigin[1]) {
-    return `${absSameOrigin[1]}?v=card`;
+    return `/uploads/photos/card/${absSameOrigin[1]}`;
   }
 
   return trimmed;

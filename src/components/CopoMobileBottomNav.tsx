@@ -10,6 +10,7 @@ import { NavSection, UserProfile } from "../types";
 import { useLanguage } from "../i18n/LanguageContext";
 import { getSafeAvatarUrl } from "../utils/placeUtils";
 import { generateGoogleLetterAvatarSvg } from "../lib/avatar";
+import { prefetchChunk } from "../utils/chunkPrefetcher";
 
 export interface CopoMobileBottomNavProps {
   activeSection: NavSection | string;
@@ -71,7 +72,10 @@ export const CopoMobileBottomNav: React.FC<CopoMobileBottomNavProps> = ({
         <button
           id="mobile-nav-home-btn"
           type="button"
-          onClick={() => onSelectSection("home")}
+          onClick={() => {
+            onSelectSection("home");
+            window.dispatchEvent(new CustomEvent("yoouz:home-reset"));
+          }}
           aria-current={isHomeActive ? "page" : undefined}
           className={`relative flex flex-col items-center justify-center min-h-[44px] py-1 px-1.5 flex-1 rounded-2xl active:scale-90 transition-all duration-200 cursor-pointer ${
             isHomeActive ? "text-white" : "text-zinc-400 hover:text-zinc-200"
@@ -103,6 +107,8 @@ export const CopoMobileBottomNav: React.FC<CopoMobileBottomNavProps> = ({
         <button
           id="mobile-nav-search-btn"
           type="button"
+          onTouchStart={() => prefetchChunk("search")}
+          onPointerEnter={() => prefetchChunk("search")}
           onClick={() => {
             if (onOpenSearch) {
               onOpenSearch();
@@ -143,6 +149,8 @@ export const CopoMobileBottomNav: React.FC<CopoMobileBottomNavProps> = ({
           <button
             id="mobile-nav-record-btn"
             type="button"
+            onTouchStart={() => prefetchChunk("create")}
+            onPointerEnter={() => prefetchChunk("create")}
             onClick={() => {
               if (onOpenCreateModal) {
                 onOpenCreateModal();
@@ -165,6 +173,8 @@ export const CopoMobileBottomNav: React.FC<CopoMobileBottomNavProps> = ({
         <button
           id="mobile-nav-inbox-btn"
           type="button"
+          onTouchStart={() => prefetchChunk("messages")}
+          onPointerEnter={() => prefetchChunk("messages")}
           onClick={() => onSelectSection("messages")}
           aria-current={isMessagesActive ? "page" : undefined}
           className={`relative flex flex-col items-center justify-center min-h-[44px] py-1 px-1.5 flex-1 rounded-2xl active:scale-90 transition-all duration-200 cursor-pointer ${
@@ -202,6 +212,8 @@ export const CopoMobileBottomNav: React.FC<CopoMobileBottomNavProps> = ({
         <button
           id="mobile-nav-profile-btn"
           type="button"
+          onTouchStart={() => prefetchChunk("profile")}
+          onPointerEnter={() => prefetchChunk("profile")}
           onClick={() => onSelectSection("profile")}
           aria-current={isProfileActive ? "page" : undefined}
           className={`relative flex flex-col items-center justify-center min-h-[44px] py-1 px-1.5 flex-1 rounded-2xl active:scale-90 transition-all duration-200 cursor-pointer ${

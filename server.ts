@@ -6908,8 +6908,20 @@ async function startServer() {
       return origSetHeader(name, value);
     };
     
-    // Prevent aggressive mobile browser caching for mutable API responses, but never set no-store/Expires:0 on OG image, touch-icon, oEmbed, or AI knowledge endpoints
-    if (req.path.startsWith('/api/') && !req.path.startsWith('/api/og') && !req.path.startsWith('/api/touch-icon') && !req.path.startsWith('/api/oembed') && !req.path.startsWith('/api/ai/') && !req.path.startsWith('/api/aeo')) {
+    // Prevent aggressive mobile browser caching for mutable API responses, but never set no-store/Expires:0 on cacheable media/image/OG/AI endpoints
+    if (
+      req.path.startsWith('/api/') &&
+      !req.path.startsWith('/api/og') &&
+      !req.path.startsWith('/api/touch-icon') &&
+      !req.path.startsWith('/api/oembed') &&
+      !req.path.startsWith('/api/ai/') &&
+      !req.path.startsWith('/api/aeo') &&
+      !req.path.startsWith('/api/favicon') &&
+      !req.path.startsWith('/api/brand-banner') &&
+      !req.path.startsWith('/api/proxy-image') &&
+      !req.path.startsWith('/api/site-preview') &&
+      !req.path.startsWith('/api/brand-assets')
+    ) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
@@ -12916,6 +12928,10 @@ const handleSaveNoSqlDoc = async (req: any, res: any) => {
       data
     });
 
+    if (colName === 'places' || colName === 'business_profiles') {
+      (globalThis as any).__invalidatePlacesApiCache?.();
+    }
+
     // Auto-notify search engines & AI crawlers whenever a new/updated business profile is saved
     if (colName === 'places' && id && typeof triggerPlaceSearchEngineIndexing === 'function') {
       const targetPlaceDomain = (data && (data.brandDomain || data.website || data.domain)) || id;
@@ -13535,6 +13551,7 @@ app.delete('/api/nosql/:collection/:id', async (req, res) => {
 
     if (colName === 'places') {
       const purgeResult = await purgePlaceFromAllStores(id);
+      (globalThis as any).__invalidatePlacesApiCache?.();
       return res.json({ success: true, id, message: "Place permanently purged live.", ...purgeResult });
     }
 
@@ -14299,11 +14316,9 @@ app.get('/api/admin/notifications', async (_req, res) => {
 app.post('/api/admin/cdn/purge', express.json(), async (_req, res) => {
   try {
     if (typeof feedCache !== "undefined" && feedCache) {
-      feedCache.ts = 0;
+      feedCache.lastFetched = 0;
     }
-    if (typeof placesApiCache !== "undefined" && placesApiCache) {
-      placesApiCache.ts = 0;
-    }
+    (globalThis as any).__invalidatePlacesApiCache?.();
     const bunnyAccountKey = process.env.BUNNY_API_KEY || process.env.BUNNY_ACCOUNT_API_KEY || "";
     const edgePurgeResults: Array<{ url: string; status: number }> = [];
     if (bunnyAccountKey) {
@@ -19108,17 +19123,20 @@ ${imageEntries.join('\n')}
     } catch {}
   });
 
-  // Mount /uploads/photos/:filename BEFORE express.static("public") so photos NEVER get max-age=0
-  app.get("/uploads/photos/:filename", async (req, res) => {
+  // Shared RAM-backed photo responder for both full-res (/uploads/photos/:filename)
+  // and CDN-cacheable path-based Retina card thumbnails (/uploads/photos/card/:filename).
+  // Using a distinct path (instead of ?v=card query string) ensures BunnyCDN edge caches
+  // the ~20KB Retina WebP separately from the ~450KB full-res photo even when query strings are ignored.
+  const serveUploadPhoto = async (req: any, res: any, forceCard: boolean) => {
     try {
-      const rawFilename = path.basename(req.params.filename);
+      const rawFilename = path.basename(String(req.params.filename || ""));
       const entry = await loadPhotoIntoRam(rawFilename);
       if (!entry) {
         return res.status(404).type("text/plain").send("Photo not found");
       }
 
       const acceptHeader = String(req.headers.accept || "").toLowerCase();
-      const wantsCard = String(req.query.v || "").toLowerCase() === "card";
+      const wantsCard = forceCard || String(req.query.v || "").toLowerCase() === "card";
       const supportsWebp = (!acceptHeader || acceptHeader.includes("image/webp") || acceptHeader.includes("*/*"));
 
       let outBuf: Buffer;
@@ -19154,7 +19172,11 @@ ${imageEntries.join('\n')}
     } catch (err: any) {
       return res.status(500).type("text/plain").send("Internal photo error");
     }
-  });
+  };
+
+  // Mount card thumbnail route BEFORE /uploads/photos/:filename and express.static("public")
+  app.get("/uploads/photos/card/:filename", (req, res) => serveUploadPhoto(req, res, true));
+  app.get("/uploads/photos/:filename", (req, res) => serveUploadPhoto(req, res, false));
 
   // Dedicated RAM-backed cache for localized brand logos & banners (<1ms, zero disk I/O)
   interface BrandAssetRamEntry {
@@ -22096,6 +22118,23 @@ ${imageEntries.join('\n')}
             });
           }
         } catch (e) {}
+      }
+
+      // Fast-path: serve immediately from RAM feedCache (<2ms) when fresh (<20s) and not force-refreshed
+      const forceFreshFeed = String(req.query.fresh || "") === "1";
+      if (!forceFreshFeed && Array.isArray(feedCache.videos) && feedCache.videos.length > 0 && (now - feedCache.lastFetched) < 20000) {
+        const filteredCached = feedCache.videos.filter((v: any) => v && v.id && !deletedSet.has(v.id) && !isDeletedReviewServer(v.id));
+        const paginatedCached = filteredCached.slice(startIndex, endIndex).map((v: any) => {
+          if (!queryUserId) return v;
+          const vidStr = String(v.id || "").trim();
+          const vidLow = vidStr.toLowerCase();
+          return {
+            ...v,
+            isLiked: userLikedSet.has(vidStr) || userLikedSet.has(vidLow),
+            isBookmarked: userBookmarkedSet.has(vidStr) || userBookmarkedSet.has(vidLow)
+          };
+        });
+        return res.json({ success: true, videos: paginatedCached, total: filteredCached.length, deletedIds });
       }
 
       const getReviewTime = (v: any) => {
@@ -27028,46 +27067,116 @@ app.post("/api/videos/save-review", async (req, res) => {
     }
   });
 
-  // Get all business places from BunnyDB
+  // Short-lived RAM SWR cache for /api/places (eliminates 1.3s remote SQL full-table scan on every page load)
+  let placesApiCache: {
+    baseRecords: any[];
+    publicJsonBuf: Buffer;
+    publicGzipBuf: Buffer;
+    fetchedAt: number;
+    refreshPromise: Promise<any[]> | null;
+  } = {
+    baseRecords: [],
+    publicJsonBuf: Buffer.alloc(0),
+    publicGzipBuf: Buffer.alloc(0),
+    fetchedAt: 0,
+    refreshPromise: null
+  };
+
+  const fetchAndCachePlacesFromDb = async (): Promise<any[]> => {
+    if (placesApiCache.refreshPromise) return placesApiCache.refreshPromise;
+    placesApiCache.refreshPromise = (async () => {
+      try {
+        const bunnyDb = getBunnyDb();
+        if (!bunnyDb) return placesApiCache.baseRecords;
+        const queryRes = await bunnyDb.execute("SELECT id, name, address, category, logoUrl, bannerUrl, brandDomain, website, data FROM places");
+        const baseRecords = (queryRes.rows || []).map((row: any) => {
+          let pData: any = {};
+          try { pData = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {}); } catch(e){}
+          const placeId = String(row.id || '').toLowerCase().trim();
+          const effectiveBanner = (!isBadBanner(row.bannerUrl) ? row.bannerUrl : "")
+            || (!isBadBanner(pData.bannerUrl) ? pData.bannerUrl : "")
+            || (!isBadBanner(pData.ogImage) ? pData.ogImage : "")
+            || (!isBadBanner(pData.photo) ? pData.photo : "")
+            || (KNOWN_BRAND_BANNERS[placeId] ? KNOWN_BRAND_BANNERS[placeId] : "");
+
+          const effectiveLogo = (!isGenericOrPlaceholderLogo(row.logoUrl) && !isFaviconUrl(row.logoUrl) ? row.logoUrl : "")
+            || (!isGenericOrPlaceholderLogo(pData.logoUrl) && !isFaviconUrl(pData.logoUrl) ? pData.logoUrl : "")
+            || (!isGenericOrPlaceholderLogo(pData.avatarUrl) && !isFaviconUrl(pData.avatarUrl) ? pData.avatarUrl : "")
+            || (KNOWN_BRAND_LOGOS[placeId] ? KNOWN_BRAND_LOGOS[placeId] : "");
+
+          const { reviews: _strippedReviews, ...leanPlaceData } = pData;
+          return {
+            id: row.id,
+            name: row.name,
+            address: row.address,
+            category: row.category,
+            ...leanPlaceData,
+            reviews: [],
+            logoUrl: effectiveLogo,
+            avatarUrl: effectiveLogo,
+            bannerUrl: effectiveBanner,
+            ogImage: effectiveBanner,
+            brandDomain: row.brandDomain || pData.brandDomain || row.id,
+            website: row.website || pData.website,
+            photos: effectiveBanner ? Array.from(new Set([effectiveBanner, ...(pData.photos || [])])) : (pData.photos || [])
+          };
+        });
+        const publicPlaces = baseRecords.map((rec: any) => sanitizePublicPlaceRecord(rec, null));
+        const publicJsonBuf = Buffer.from(JSON.stringify({ success: true, places: publicPlaces }), "utf8");
+        const publicGzipBuf = zlib.gzipSync(publicJsonBuf, { level: 5 });
+        placesApiCache.baseRecords = baseRecords;
+        placesApiCache.publicJsonBuf = publicJsonBuf;
+        placesApiCache.publicGzipBuf = publicGzipBuf;
+        placesApiCache.fetchedAt = Date.now();
+        return baseRecords;
+      } finally {
+        placesApiCache.refreshPromise = null;
+      }
+    })();
+    return placesApiCache.refreshPromise;
+  };
+
+  (globalThis as any).__invalidatePlacesApiCache = () => {
+    placesApiCache.fetchedAt = 0;
+  };
+  // Pre-warm /api/places RAM cache right after startup so even the first visitor gets <5ms latency
+  setTimeout(() => {
+    void fetchAndCachePlacesFromDb().catch(() => {});
+  }, 800);
+
+  // Get all business places from BunnyDB (sub-5ms RAM SWR cache for instant load)
   app.get("/api/places", async (req, res) => {
     try {
       const bunnyDb = getBunnyDb();
       if (!bunnyDb) {
         return res.json({ success: true, places: [] });
       }
-      const queryRes = await bunnyDb.execute("SELECT id, name, address, category, logoUrl, bannerUrl, brandDomain, website, data FROM places");
-      const places = (queryRes.rows || []).map((row: any) => {
-        let pData: any = {};
-        try { pData = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {}); } catch(e){}
-        const placeId = String(row.id || '').toLowerCase().trim();
-        const effectiveBanner = (!isBadBanner(row.bannerUrl) ? row.bannerUrl : "") 
-          || (!isBadBanner(pData.bannerUrl) ? pData.bannerUrl : "") 
-          || (!isBadBanner(pData.ogImage) ? pData.ogImage : "") 
-          || (!isBadBanner(pData.photo) ? pData.photo : "")
-          || (KNOWN_BRAND_BANNERS[placeId] ? KNOWN_BRAND_BANNERS[placeId] : "");
+      const now = Date.now();
+      const cacheAge = now - placesApiCache.fetchedAt;
+      const forceFresh = String(req.query.fresh || "") === "1";
 
-        const effectiveLogo = (!isGenericOrPlaceholderLogo(row.logoUrl) && !isFaviconUrl(row.logoUrl) ? row.logoUrl : "")
-          || (!isGenericOrPlaceholderLogo(pData.logoUrl) && !isFaviconUrl(pData.logoUrl) ? pData.logoUrl : "")
-          || (!isGenericOrPlaceholderLogo(pData.avatarUrl) && !isFaviconUrl(pData.avatarUrl) ? pData.avatarUrl : "")
-          || (KNOWN_BRAND_LOGOS[placeId] ? KNOWN_BRAND_LOGOS[placeId] : "");
+      if (!placesApiCache.fetchedAt || forceFresh) {
+        await fetchAndCachePlacesFromDb();
+      } else if (cacheAge > 20000) {
+        // Stale-while-revalidate: serve instantly from RAM while refreshing silently in background
+        void fetchAndCachePlacesFromDb().catch(() => {});
+      }
 
-        const { reviews: _strippedReviews, ...leanPlaceData } = pData;
-        return sanitizePublicPlaceRecord({
-          id: row.id,
-          name: row.name,
-          address: row.address,
-          category: row.category,
-          ...leanPlaceData,
-          reviews: [],
-          logoUrl: effectiveLogo,
-          avatarUrl: effectiveLogo,
-          bannerUrl: effectiveBanner,
-          ogImage: effectiveBanner,
-          brandDomain: row.brandDomain || pData.brandDomain || row.id,
-          website: row.website || pData.website,
-          photos: effectiveBanner ? Array.from(new Set([effectiveBanner, ...(pData.photos || [])])) : (pData.photos || [])
-        }, extractVerifiedUserFromRequest(req));
-      });
+      const verifiedUser = extractVerifiedUserFromRequest(req);
+      if (!verifiedUser && placesApiCache.publicJsonBuf.length > 0) {
+        const acceptEnc = String(req.headers["accept-encoding"] || "");
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        if (acceptEnc.includes("gzip") && placesApiCache.publicGzipBuf.length > 0) {
+          res.setHeader("Content-Encoding", "gzip");
+          res.setHeader("Vary", "Accept-Encoding");
+          res.setHeader("Content-Length", String(placesApiCache.publicGzipBuf.length));
+          return res.status(200).send(placesApiCache.publicGzipBuf);
+        }
+        res.setHeader("Content-Length", String(placesApiCache.publicJsonBuf.length));
+        return res.status(200).send(placesApiCache.publicJsonBuf);
+      }
+
+      const places = placesApiCache.baseRecords.map((rec: any) => sanitizePublicPlaceRecord(rec, verifiedUser));
       return res.json({ success: true, places });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });
@@ -41584,8 +41693,10 @@ const BUSINESS_QUERY_CACHE = new Map<string, { data: ResolvedBusinessData; times
   const faviconDiskCacheDir = path.join(serverUploadsDir, "brand-cache", "favicons");
   try { fs.mkdirSync(faviconDiskCacheDir, { recursive: true }); } catch {}
 
-  app.get("/api/favicon", async (req, res) => {
-    const rawDomain = req.query.domain ? req.query.domain.toString() : "";
+  app.get(["/api/favicon/:domain", "/api/favicon"], async (req, res) => {
+    const rawDomain = req.params.domain
+      ? String(req.params.domain)
+      : (req.query.domain ? req.query.domain.toString() : "");
     const cleanDomain = rawDomain.replace(/^(https?:\/\/)?(www\.)?/, "").split("/")[0].trim().toLowerCase();
 
     const sendDefaultFavicon = (domainName: string) => {
@@ -47005,18 +47116,21 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
         if (!rawUrl || typeof rawUrl !== 'string') return '';
         const trimmed = rawUrl.trim();
         if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return '';
-        if (/^\/uploads\/photos\/[^/?#]+/i.test(trimmed)) {
-          if (/[?&]v=card\b/i.test(trimmed)) return trimmed;
-          const [base, query] = trimmed.split('?');
-          return query ? `${base}?${query}&v=card` : `${base}?v=card`;
+        const alreadyCard = trimmed.match(/^\/uploads\/photos\/card\/([^/?#]+)/i);
+        if (alreadyCard && alreadyCard[1]) {
+          return `/uploads/photos/card/${alreadyCard[1]}`;
+        }
+        const localPhoto = trimmed.match(/^\/uploads\/photos\/([^/?#]+)/i);
+        if (localPhoto && localPhoto[1]) {
+          return `/uploads/photos/card/${localPhoto[1]}`;
         }
         const bunnyPhotoMatch = trimmed.match(/^https?:\/\/[^/]+\.b-cdn\.net\/photos\/([^/?#]+)/i);
         if (bunnyPhotoMatch && bunnyPhotoMatch[1]) {
-          return `/uploads/photos/${bunnyPhotoMatch[1]}?v=card`;
+          return `/uploads/photos/card/${bunnyPhotoMatch[1]}`;
         }
-        const absSameOrigin = trimmed.match(/^https?:\/\/(?:www\.)?yoouz\.com(\/uploads\/photos\/[^/?#]+)/i);
+        const absSameOrigin = trimmed.match(/^https?:\/\/(?:www\.)?yoouz\.com\/uploads\/photos\/(?:card\/)?([^/?#]+)/i);
         if (absSameOrigin && absSameOrigin[1]) {
-          return `${absSameOrigin[1]}?v=card`;
+          return `/uploads/photos/card/${absSameOrigin[1]}`;
         }
         return trimmed;
       };
@@ -47073,7 +47187,7 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
               : `/api/proxy-image?url=${encodeURIComponent(httpsRaw)}`;
           }
         }
-        return dom && dom.includes('.') ? `/api/favicon?domain=${encodeURIComponent(dom)}` : '';
+        return dom && dom.includes('.') ? `/api/favicon/${encodeURIComponent(dom)}` : '';
       };
 
       const reqPathOnly = (() => {

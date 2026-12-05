@@ -34,7 +34,7 @@ import {
 import { CopoMessage, Place, UserProfile, VideoAuthor, VideoReview } from "../types";
 import { motion, AnimatePresence } from "motion/react";
 import { formatRecordedDate, formatChatMessageTime, formatChatDateDivider, formatMessageTimeOnly, formatThreadPreviewTime, isSameCalendarDay, resolveMessageTimestampMs, parseTimestampToMs } from "../utils/dateUtils";
-import { resolveVideoPosterUrl } from "../utils/videoUtils";
+import { resolveVideoPosterUrl, toCardPhotoUrl } from "../utils/videoUtils";
 import { ReportTarget } from "./CopoReportModal";
 import { useLanguage } from "../i18n/LanguageContext";
 import { deduplicateChatHistory, deduplicateChatThreads, getThreadPartnerKey, getThreadPartnerIdentifiers, saveReadThreadTimestamp, getDeletedThreadsMap, saveDeletedThreadsMap, unmarkDeletedThread } from "../lib/socialSync";
@@ -997,7 +997,8 @@ export const CopoMessagesView: React.FC<CopoMessagesViewProps> = ({
     if (customVideoId && (!sanitizedThumb || sanitizedThumb.endsWith(".mp4") || sanitizedThumb.includes("/api/videos/stream/"))) {
       const matchVid = (allVideos || []).find((v) => v.id === customVideoId) || (userVideos || []).find((v) => v.id === customVideoId);
       if (matchVid) {
-        sanitizedThumb = resolveVideoPosterUrl(matchVid) || matchVid.author?.avatar || currentUser?.avatar;
+        const poster = resolveVideoPosterUrl(matchVid);
+        sanitizedThumb = (poster ? toCardPhotoUrl(poster) : "") || matchVid.author?.avatar || currentUser?.avatar;
       }
     } else if (sanitizedThumb && (sanitizedThumb.endsWith(".mp4") || sanitizedThumb.includes("/api/videos/stream/"))) {
       sanitizedThumb = currentUser?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80";

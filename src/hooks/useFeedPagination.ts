@@ -9,28 +9,48 @@ function recordClientDeletedId(id: string) {
   purgeVideoIdFromClientStorage(id);
 }
 
+// Micro-cache for localStorage string-array sets to avoid hundreds of synchronous JSON.parse calls per frame
+const _lsSetCache = new Map<string, { raw: string | null; set: Set<string>; lowSet: Set<string> }>();
+function getCachedLocalStorageSet(key: string, fallbackKey?: string): { set: Set<string>; lowSet: Set<string> } {
+  try {
+    const raw = localStorage.getItem(key) || (fallbackKey ? localStorage.getItem(fallbackKey) : null);
+    const cacheKey = fallbackKey ? `${key}|${fallbackKey}` : key;
+    const hit = _lsSetCache.get(cacheKey);
+    if (hit && hit.raw === raw) return hit;
+    const set = new Set<string>();
+    const lowSet = new Set<string>();
+    if (raw && raw.length > 2) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (let i = 0; i < parsed.length; i++) {
+          const s = String(parsed[i] ?? "").trim();
+          if (s) {
+            set.add(s);
+            lowSet.add(s.toLowerCase());
+          }
+        }
+      }
+    }
+    const entry = { raw, set, lowSet };
+    _lsSetCache.set(cacheKey, entry);
+    return entry;
+  } catch {
+    return { set: new Set<string>(), lowSet: new Set<string>() };
+  }
+}
+
 // Helper to cleanly sanitize and normalize author data
 export function normalizeReview(v: any): VideoReview {
   try {
-    let likedIds: any[] = [];
-    let savedIds: any[] = [];
-    try { 
-      const likedStr = localStorage.getItem("copo_liked_video_ids") || "[]";
-      const parsed = JSON.parse(likedStr);
-      if (Array.isArray(parsed)) likedIds = parsed;
-    } catch(e){}
-    try { 
-      const savedStr = localStorage.getItem("copo_saved_video_ids") || "[]"; 
-      const parsed = JSON.parse(savedStr); 
-      if (Array.isArray(parsed)) savedIds = parsed;
-    } catch(e){}
+    const likedSet = getCachedLocalStorageSet("copo_liked_video_ids").set;
+    const savedSet = getCachedLocalStorageSet("copo_saved_video_ids").set;
 
     const safeAuthor = resolveSafeAuthor(v);
     const computedViews = getDisplayViews(v);
 
     const videoId = v.id || v.videoId || `rev-${Math.random().toString(36).substring(2, 9)}`;
-    const isBookmarked = (typeof v.isBookmarked === 'boolean' && v.isBookmarked) || savedIds.includes(String(videoId));
-    const isLiked = (typeof v.isLiked === 'boolean' && v.isLiked) || likedIds.includes(String(videoId));
+    const isBookmarked = (typeof v.isBookmarked === 'boolean' && v.isBookmarked) || savedSet.has(String(videoId));
+    const isLiked = (typeof v.isLiked === 'boolean' && v.isLiked) || likedSet.has(String(videoId));
 
     const rawLikes = typeof v.likesCount === 'number' ? v.likesCount : (typeof v.likes === 'number' ? v.likes : 0);
     const likesCountVal = isLiked ? Math.max(1, rawLikes) : rawLikes;
@@ -236,37 +256,32 @@ export const isPurgedItem = (v: any, extraDeletedIds?: string[] | Set<string>) =
 
   const isProtectedPlace = PROTECTED_FEED_PLACES.has(pId) || PROTECTED_FEED_PLACES.has(pName) || PROTECTED_FEED_PLACES.has(pWebsite);
 
-  // Check deleted places from localStorage (ignore empty/short strings)
+  // Check deleted places from localStorage (cached O(1) Set lookup)
   if (!isProtectedPlace) {
-    try {
-      const deletedPlacesStr = localStorage.getItem("copo_deleted_places") || localStorage.getItem("yoouz_deleted_places") || "[]";
-      const deletedPlaces: string[] = JSON.parse(deletedPlacesStr);
-      if (Array.isArray(deletedPlaces) && deletedPlaces.length > 0) {
-        if (deletedPlaces.some(dp => {
-          const dpLow = String(dp || "").toLowerCase().trim();
-          if (dpLow.length < 2) return false;
-          return dpLow === pId || dpLow === pName || (pWebsite && dpLow === pWebsite);
-        })) {
-          return true;
-        }
-      }
-    } catch (e) {}
-  }
-
-  // Check deleted users from localStorage (ignore empty/short strings)
-  try {
-    const deletedUsersStr = localStorage.getItem("copo_deleted_users") || localStorage.getItem("yoouz_deleted_users") || "[]";
-    const deletedUsers: string[] = JSON.parse(deletedUsersStr);
-    if (Array.isArray(deletedUsers) && deletedUsers.length > 0) {
-      if (deletedUsers.some(du => {
-        const duLow = String(du || "").toLowerCase().trim();
-        if (duLow.length < 3) return false;
-        return duLow === uId || duLow === uEmail || duLow === uName || duLow === uHandle;
-      })) {
+    const deletedPlacesLow = getCachedLocalStorageSet("copo_deleted_places", "yoouz_deleted_places").lowSet;
+    if (deletedPlacesLow.size > 0) {
+      if (
+        (pId.length >= 2 && deletedPlacesLow.has(pId)) ||
+        (pName.length >= 2 && deletedPlacesLow.has(pName)) ||
+        (pWebsite.length >= 2 && deletedPlacesLow.has(pWebsite))
+      ) {
         return true;
       }
     }
-  } catch (e) {}
+  }
+
+  // Check deleted users from localStorage (cached O(1) Set lookup)
+  const deletedUsersLow = getCachedLocalStorageSet("copo_deleted_users", "yoouz_deleted_users").lowSet;
+  if (deletedUsersLow.size > 0) {
+    if (
+      (uId.length >= 3 && deletedUsersLow.has(uId)) ||
+      (uEmail.length >= 3 && deletedUsersLow.has(uEmail)) ||
+      (uName.length >= 3 && deletedUsersLow.has(uName)) ||
+      (uHandle.length >= 3 && deletedUsersLow.has(uHandle))
+    ) {
+      return true;
+    }
+  }
 
   if (v.placeId === "avis.com" || v.placeId === "hertz.com") return true;
   const placeNameLower = (v.placeName || "").toLowerCase().trim();

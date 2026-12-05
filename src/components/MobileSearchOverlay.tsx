@@ -262,7 +262,7 @@ export const MobileSearchOverlay: React.FC<MobileSearchOverlayProps> = ({
           : "") ||
         (v.placeLogoUrl && !isGenericOrPlaceholderLogo(v.placeLogoUrl) ? v.placeLogoUrl : "") ||
         (domLow && KNOWN_BRAND_LOGOS[domLow] ? KNOWN_BRAND_LOGOS[domLow] : "") ||
-        (domLow.includes(".") ? `/api/favicon?domain=${encodeURIComponent(domLow)}` : "");
+        (domLow.includes(".") ? `/api/favicon/${encodeURIComponent(domLow)}` : "");
 
       const existing = map.get(key);
       if (existing) {
@@ -303,7 +303,7 @@ export const MobileSearchOverlay: React.FC<MobileSearchOverlayProps> = ({
       const resolvedLogo =
         (p.logoUrl && !isGenericOrPlaceholderLogo(p.logoUrl) ? p.logoUrl : "") ||
         (domLow && KNOWN_BRAND_LOGOS[domLow] ? KNOWN_BRAND_LOGOS[domLow] : "") ||
-        (domLow.includes(".") ? `/api/favicon?domain=${encodeURIComponent(domLow)}` : "");
+        (domLow.includes(".") ? `/api/favicon/${encodeURIComponent(domLow)}` : "");
 
       map.set(key, {
         key,

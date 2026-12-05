@@ -540,7 +540,18 @@ export const CopoDiscoverView: React.FC<CopoDiscoverViewProps> = ({
         {/* Search Bar */}
         {!hideSearchBar && (
           <div className="w-full max-w-xl mb-8">
-            <div className="w-full relative group shadow-[0_12px_36px_rgba(0,0,0,0.55)] rounded-full bg-white/[0.045] border border-white/[0.1] focus-within:border-white/30 focus-within:ring-4 focus-within:ring-white/[0.06] transition-all">
+            <div
+              onPointerEnter={(e) => {
+                if (e.pointerType === "mouse" && searchInputRef.current && document.activeElement !== searchInputRef.current) {
+                  try {
+                    searchInputRef.current.focus({ preventScroll: true });
+                  } catch {
+                    searchInputRef.current.focus();
+                  }
+                }
+              }}
+              className="w-full relative group shadow-[0_12px_36px_rgba(0,0,0,0.55)] rounded-full bg-white/[0.045] border border-white/[0.1] focus-within:border-white/30 focus-within:ring-4 focus-within:ring-white/[0.06] transition-all"
+            >
               <div className="absolute inset-y-0 left-0 pl-4.5 flex items-center pointer-events-none">
                 <Search className="h-4.5 w-4.5 text-zinc-400 group-focus-within:text-white transition-colors" />
               </div>

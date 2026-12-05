@@ -4,6 +4,7 @@ import { NavSection, Place, VideoReview, ReviewComment, UserProfile, VideoAuthor
 import { CopoNotificationSettingsModal } from './CopoNotificationSettingsModal';
 import { CopoTestEmbedView } from "./CopoTestEmbedView";
 import { getDisplayViews, getPlaceSlug, getSafeAvatarUrl, resolveSafeAuthor, extractCleanDomain } from '../utils/placeUtils';
+import { toCardPhotoUrl } from '../utils/videoUtils';
 import { toSafeHttpUrl } from '../utils/urlSafety';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { generateGoogleLetterAvatarSvg } from '../lib/avatar';
@@ -3701,16 +3702,30 @@ ${jsonLd}
                                 className="w-full sm:w-32 md:w-36 aspect-9/14 shrink-0 relative rounded-xl overflow-hidden bg-[#0a0a0d] border border-white/[0.1] cursor-pointer group"
                                 title="Click to view photo review"
                               >
-                                <img
-                                  src={video.photoUrl || video.thumbnailUrl || getSafeAvatarUrl(video.author?.avatar, video.author?.name, video.author?.handle)}
-                                  alt={video.dishOrItem || 'Photo Review'}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                  referrerPolicy="no-referrer"
-                                  onError={(e) => {
-                                    const target = e.currentTarget as HTMLImageElement;
-                                    target.src = getSafeAvatarUrl(null, video.author?.name, video.author?.handle);
-                                  }}
-                                />
+                                {(() => {
+                                  const rawCardSrc = video.photoUrl || video.thumbnailUrl;
+                                  const fastCardSrc = rawCardSrc
+                                    ? toCardPhotoUrl(rawCardSrc)
+                                    : getSafeAvatarUrl(video.author?.avatar, video.author?.name, video.author?.handle);
+                                  return (
+                                    <img
+                                      src={fastCardSrc}
+                                      alt={video.dishOrItem || 'Photo Review'}
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                      loading="eager"
+                                      referrerPolicy={/^https?:\/\//i.test(fastCardSrc) ? "no-referrer" : undefined}
+                                      onError={(e) => {
+                                        const target = e.currentTarget as HTMLImageElement;
+                                        if (!target.dataset.triedRaw && rawCardSrc && rawCardSrc !== fastCardSrc) {
+                                          target.dataset.triedRaw = "true";
+                                          target.src = rawCardSrc;
+                                        } else {
+                                          target.src = getSafeAvatarUrl(null, video.author?.name, video.author?.handle);
+                                        }
+                                      }}
+                                    />
+                                  );
+                                })()}
                                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent p-2.5 text-white">
                                   <span className="text-[11px] font-semibold text-white block line-clamp-1">
                                     {video.dishOrItem || 'Live photo proof'}

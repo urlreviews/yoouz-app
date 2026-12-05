@@ -78,6 +78,7 @@ import { isPlaceReviewMatch, isAuthorMatch, synthesizePlaceFromReview, extractCl
 import { sortReviewsCanonicalLatestFirst } from "./utils/categoryUtils";
 import { getCleanLogoUrl, getPlaceLogoUrl, KNOWN_BRAND_BANNERS, KNOWN_BRAND_LOGOS, YOOUZ_LOGO_DATA_URI, isFaviconUrl, isBadBanner, isWhiteOrInvertedLogo, prewarmBannerImage } from "./utils/logoUtils";
 import { preloadImage, preloadAllReviewPhotos } from "./utils/preloadUtils";
+import { scheduleCoreChunkWarmup } from "./utils/chunkPrefetcher";
 import { generateGoogleLetterAvatarSvg } from "./lib/avatar";
 import { formatAnonymousUserDisplayName } from "./lib/userCanonicalization";
 import { derivePlaceFromEmailOrDomain } from "./utils/businessDomainUtils";
@@ -143,6 +144,8 @@ export function App() {
     return null;
   });
 
+  const sessionRestoredOnceRef = useRef(false);
+
   // Restore existing session on page load WITHOUT creating a new account for passive visitors
   const restoreExistingSessionOnly = useCallback(async (): Promise<UserProfile | null> => {
     try {
@@ -169,6 +172,7 @@ export function App() {
             localStorage.setItem("copo_user_profile", JSON.stringify(sessData.user));
             localStorage.setItem("yoouz_current_user", JSON.stringify(sessData.user));
           } catch {}
+          sessionRestoredOnceRef.current = true;
           return sessData.user;
         } else {
           setCurrentUser(null);
@@ -177,6 +181,7 @@ export function App() {
         }
       }
     } catch {}
+    sessionRestoredOnceRef.current = true;
     return null;
   }, []);
 
@@ -841,7 +846,7 @@ export function App() {
 
   const { videos, setVideos, isLoading: isLoadingVideos, loadMore: loadMoreVideos, hasMore } = useFeedPagination();
 
-  // Globally warm and pin top review photos on Home after initial paint without starving direct route loads
+  // Globally warm and pin ALL review card photos & logos in category-friendly waves right after first paint
   useEffect(() => {
     if (!Array.isArray(videos) || videos.length === 0) return;
     const isDirectSubRoute =
@@ -851,36 +856,14 @@ export function App() {
         window.location.pathname.startsWith("/u/"));
     if (isDirectSubRoute) return;
     const t = setTimeout(() => {
-      preloadAllReviewPhotos(videos.slice(0, 14), 6);
-    }, 1200);
+      preloadAllReviewPhotos(videos, 10);
+    }, 350);
     return () => clearTimeout(t);
   }, [videos]);
 
-  // Fast background prefetch of secondary drawers/modals right after first paint so clicks open in 0ms
+  // Fast background prefetch of ALL interactive views, drawers & modals so every button click opens in 0ms
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const warmChunks = () => {
-      void import("./components/CopoPlaceDrawer");
-      void import("./components/CopoCreatorDrawer");
-      void import("./components/CopoCommentsDrawer");
-      void import("./components/CopoShareModal");
-      void import("./components/CopoBusinessDashboardView");
-    };
-    let idleId: number | null = null;
-    const timer = window.setTimeout(() => {
-      const ric = (window as any).requestIdleCallback;
-      if (typeof ric === "function") {
-        idleId = ric(warmChunks, { timeout: 800 });
-      } else {
-        warmChunks();
-      }
-    }, 350);
-    return () => {
-      window.clearTimeout(timer);
-      if (idleId !== null && typeof (window as any).cancelIdleCallback === "function") {
-        (window as any).cancelIdleCallback(idleId);
-      }
-    };
+    return scheduleCoreChunkWarmup();
   }, []);
   const [notifications, setNotifications] = useState<CopoNotification[]>([]);
   const [savedPlaceIds, setSavedPlaceIds] = useState<string[]>(() => {
@@ -5259,7 +5242,7 @@ export function App() {
                   ? existingValidLogo
                   : ((isValidLogo(metaData.logo) && metaData.logo !== effectiveBannerCandidate)
                     ? metaData.logo
-                    : (resolvedDom ? (getCleanLogoUrl(null, resolvedDom, effectiveBannerCandidate) || `/api/favicon?domain=${encodeURIComponent(resolvedDom)}`) : ""));
+                    : (resolvedDom ? (getCleanLogoUrl(null, resolvedDom, effectiveBannerCandidate) || `/api/favicon/${encodeURIComponent(resolvedDom)}`) : ""));
                 const isCanonicalValidDomain = isValidDomainUrl(canonicalId);
                 const enriched: Place = {
                   id: canonicalId,
@@ -6023,7 +6006,22 @@ export function App() {
   };
 
   const handleGoToProfile = async () => {
-    const activeUser = currentUser || (await restoreExistingSessionOnly());
+    if (currentUser) {
+      openUserProfileDrawer(currentUser);
+      return;
+    }
+    // If initial session check already completed and confirmed guest state with no local profile,
+    // open the GuestProfileSheet synchronously in 0ms without an extra /api/auth/session round-trip
+    let hasStoredProfile = false;
+    try {
+      hasStoredProfile = Boolean(localStorage.getItem("copo_user_profile"));
+    } catch {}
+    if (sessionRestoredOnceRef.current && !hasStoredProfile) {
+      setActiveSection("home");
+      setIsGuestProfileSheetOpen(true);
+      return;
+    }
+    const activeUser = await restoreExistingSessionOnly();
     if (!activeUser) {
       // Never mint a duplicate anonymous handle just for clicking Profile; let returning users restore via Passkey cleanly
       setActiveSection("home");
@@ -6640,12 +6638,6 @@ export function App() {
   };
 
   const handleToggleFollow = async (authorHandle: string) => {
-    let activeUser = currentUser;
-    if (!activeUser) {
-      activeUser = await ensureAnonymousUser(false);
-    }
-    if (!activeUser) return;
-
     const cleanAuthorHandle = (authorHandle || "").trim();
     if (!cleanAuthorHandle) return;
 
@@ -6654,16 +6646,18 @@ export function App() {
     if (now - lastClick < 100) return; // Ultra-responsive instant toggle (100ms debouncing)
     pendingFollowClickRef.current.set(cleanAuthorHandle.toLowerCase(), now);
 
-    // Determine current follow state accurately from currentUser followedAuthors and localStorage
+    const existingUser = currentUserRef.current || currentUser;
+
+    // Determine current follow state synchronously from currentUser and localStorage (0ms UI flip)
     let followedList: string[] = [];
     try {
       const stored = localStorage.getItem("copo_followed_authors") || "[]";
       followedList = Array.isArray(JSON.parse(stored)) ? JSON.parse(stored) : [];
     } catch (e) {
-      followedList = activeUser.followedAuthors || [];
+      followedList = existingUser?.followedAuthors || [];
     }
-    if (activeUser.followedAuthors && Array.isArray(activeUser.followedAuthors)) {
-      activeUser.followedAuthors.forEach((h) => {
+    if (existingUser?.followedAuthors && Array.isArray(existingUser.followedAuthors)) {
+      existingUser.followedAuthors.forEach((h) => {
         if (h && !followedList.some((ex) => ex.toLowerCase() === h.toLowerCase())) {
           followedList.push(h);
         }
@@ -6685,22 +6679,7 @@ export function App() {
       localStorage.setItem("copo_followed_authors", JSON.stringify(updatedFollowed));
     } catch (e) {}
 
-    // 3. Update currentUser state immediately
-    setCurrentUser((prev) => {
-      const base = prev || activeUser;
-      if (!base) return prev;
-      const nextUser = {
-        ...base,
-        followedAuthors: updatedFollowed,
-        followingCount: updatedFollowed.length
-      };
-      try {
-        localStorage.setItem("copo_user_profile", JSON.stringify(nextUser));
-      } catch (e) {}
-      return nextUser;
-    });
-
-    // 4. Update videos state immediately so cards from this author reflect state & follower counts
+    // 3. Update videos state immediately (0ms) so cards reflect state & follower counts
     setVideos((prev) =>
       prev.map((v) => {
         if (v.author && v.author.name && v.author.name.toLowerCase() === cleanAuthorHandle.toLowerCase()) {
@@ -6718,14 +6697,14 @@ export function App() {
       })
     );
 
-    // 5. Update selectedAuthorForDrawer if drawer is open
-    const myIdentifier = activeUser.name || activeUser.email || "Reviewer";
+    // 4. Update selectedAuthorForDrawer immediately (0ms)
+    const optimisticIdentifier = existingUser?.name || existingUser?.email || "Reviewer";
     setSelectedAuthorForDrawer((prev) => {
       if (prev && prev.name && prev.name.toLowerCase() === cleanAuthorHandle.toLowerCase()) {
         const curFollowers = Array.isArray((prev as any).followers) ? (prev as any).followers : [];
         const nextFollowers = newFollowState
-          ? (curFollowers.includes(myIdentifier) ? curFollowers : [...curFollowers, myIdentifier])
-          : curFollowers.filter((f: string) => f !== myIdentifier);
+          ? (curFollowers.includes(optimisticIdentifier) ? curFollowers : [...curFollowers, optimisticIdentifier])
+          : curFollowers.filter((f: string) => f !== optimisticIdentifier);
         return {
           ...prev,
           isFollowed: newFollowState,
@@ -6736,7 +6715,7 @@ export function App() {
       return prev;
     });
 
-    // 6. Update allRegisteredUsers state immediately so follower counts and follower lists reflect live
+    // 5. Update allRegisteredUsers immediately (0ms)
     let targetUserObj: any = null;
     setAllRegisteredUsers((prev) =>
       prev.map((u) => {
@@ -6749,8 +6728,8 @@ export function App() {
           targetUserObj = u;
           const curFollowers = Array.isArray(u.followers) ? u.followers : [];
           const nextFollowers = newFollowState
-            ? (curFollowers.includes(myIdentifier) ? curFollowers : [...curFollowers, myIdentifier])
-            : curFollowers.filter((f: string) => f !== myIdentifier);
+            ? (curFollowers.includes(optimisticIdentifier) ? curFollowers : [...curFollowers, optimisticIdentifier])
+            : curFollowers.filter((f: string) => f !== optimisticIdentifier);
           return {
             ...u,
             followersCount: nextFollowers.length,
@@ -6760,6 +6739,45 @@ export function App() {
         return u;
       })
     );
+
+    // 6. Update currentUser immediately if already signed in, or provision silently in background
+    if (existingUser) {
+      setCurrentUser((prev) => {
+        const base = prev || existingUser;
+        if (!base) return prev;
+        const nextUser = {
+          ...base,
+          followedAuthors: updatedFollowed,
+          followingCount: updatedFollowed.length
+        };
+        try {
+          localStorage.setItem("copo_user_profile", JSON.stringify(nextUser));
+        } catch (e) {}
+        return nextUser;
+      });
+    }
+
+    let activeUser = existingUser;
+    if (!activeUser) {
+      activeUser = await ensureAnonymousUser(false);
+    }
+    if (!activeUser) return;
+
+    if (!existingUser) {
+      setCurrentUser((prev) => {
+        const base = prev || activeUser;
+        if (!base) return prev;
+        const nextUser = {
+          ...base,
+          followedAuthors: updatedFollowed,
+          followingCount: updatedFollowed.length
+        };
+        try {
+          localStorage.setItem("copo_user_profile", JSON.stringify(nextUser));
+        } catch (e) {}
+        return nextUser;
+      });
+    }
 
     // 7. Persist to server backend API instantly for live database sync across everybody
     const followerUid = auth.currentUser?.uid || activeUser.uid || activeUser.id || activeUser.email || "user";
@@ -6807,6 +6825,7 @@ export function App() {
     }
 
     // 9. Persist target user's followers in BunnyDB and NoSQL sync
+    const myIdentifier = activeUser.name || activeUser.email || "Reviewer";
     const targetDocId = targetUserObj?.id || targetUserObj?.uid;
     if (targetDocId) {
       fetch(`/api/nosql/users/${targetDocId}`, {
@@ -6826,19 +6845,22 @@ export function App() {
 
   };
 
-  // Handle Follow Place (Business) - Strict Explicit Follow Only (zero-friction)
+  // Handle Follow Place (Business) - Strict Explicit Follow Only (0ms optimistic UI flip)
   const handleToggleFollowPlace = async (placeId: string) => {
-    let activeUser = currentUser;
-    if (!activeUser) {
-      activeUser = await ensureAnonymousUser(false);
-    }
-    if (!activeUser) return;
     const cleanPlaceId = String(placeId || "").trim();
     if (!cleanPlaceId) return;
 
-    const currentFollows = Array.isArray(activeUser.followedPlaces) ? activeUser.followedPlaces : [];
+    const existingUser = currentUserRef.current || currentUser;
+    let currentFollows: string[] = Array.isArray(existingUser?.followedPlaces) ? existingUser.followedPlaces : [];
+    if (currentFollows.length === 0) {
+      try {
+        const stored = JSON.parse(localStorage.getItem("copo_followed_places") || "[]");
+        if (Array.isArray(stored)) currentFollows = stored;
+      } catch {}
+    }
+
     const targetClean = cleanPlaceId.toLowerCase().trim().replace(/[^a-z0-9]/g, "");
-    
+
     const isFollowing = currentFollows.some((id) => {
       const clean = String(id).toLowerCase().trim();
       return clean === cleanPlaceId.toLowerCase().trim() || clean.replace(/[^a-z0-9]/g, "") === targetClean;
@@ -6853,22 +6875,12 @@ export function App() {
           const clean = String(id).toLowerCase().trim();
           return clean !== cleanPlaceId.toLowerCase().trim() && clean.replace(/[^a-z0-9]/g, "") !== targetClean;
         }), cleanPlaceId];
-      
-    const followerUid = activeUser.id || activeUser.uid || activeUser.email || "guest";
-    const updatedUser = {
-      ...activeUser,
-      followedPlaces: updatedFollowedPlaces,
-      followingCount: (activeUser.followedAuthors?.length || 0) + updatedFollowedPlaces.length
-    };
-    setCurrentUser(updatedUser);
 
-    // Save strictly to followed places in localStorage
+    // 1. Update places UI & localStorage synchronously in 0ms
     try {
-      localStorage.setItem("copo_user_profile", JSON.stringify(updatedUser));
       localStorage.setItem("copo_followed_places", JSON.stringify(updatedFollowedPlaces));
     } catch (e) {}
 
-    // Update places state to immediately reflect accurate follow state
     setPlaces((prev) =>
       prev.map((p) => {
         const pIdMatch = String(p.id).toLowerCase() === cleanPlaceId.toLowerCase();
@@ -6879,6 +6891,38 @@ export function App() {
         return p;
       })
     );
+
+    if (existingUser) {
+      const updatedUser = {
+        ...existingUser,
+        followedPlaces: updatedFollowedPlaces,
+        followingCount: (existingUser.followedAuthors?.length || 0) + updatedFollowedPlaces.length
+      };
+      setCurrentUser(updatedUser);
+      try {
+        localStorage.setItem("copo_user_profile", JSON.stringify(updatedUser));
+      } catch (e) {}
+    }
+
+    // 2. Provision anonymous session in background if needed, then sync to server
+    let activeUser = existingUser;
+    if (!activeUser) {
+      activeUser = await ensureAnonymousUser(false);
+    }
+    if (!activeUser) return;
+
+    const followerUid = activeUser.id || activeUser.uid || activeUser.email || "guest";
+    if (!existingUser) {
+      const updatedUser = {
+        ...activeUser,
+        followedPlaces: updatedFollowedPlaces,
+        followingCount: (activeUser.followedAuthors?.length || 0) + updatedFollowedPlaces.length
+      };
+      setCurrentUser(updatedUser);
+      try {
+        localStorage.setItem("copo_user_profile", JSON.stringify(updatedUser));
+      } catch (e) {}
+    }
 
     // Persist place follow to backend interactions endpoint
     const matchedPlaceObj = places.find(
