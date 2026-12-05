@@ -1,7 +1,9 @@
 /**
- * Speculative JS chunk prefetcher for all lazy-loaded routes, drawers, and modals.
- * Ensures every desktop topbar button, mobile dock icon, profile sheet, auth modal,
- * language picker, and review drawer opens in 0ms without Suspense spinner stalls.
+ * Cooperative, typing-aware JS chunk prefetcher for all lazy-loaded routes, drawers, and modals.
+ * - Hovering or touching any button prefetches its chunk immediately (0ms lead-in).
+ * - Background warmup loads chunks ONE AT A TIME during browser idle frames AFTER first paint
+ *   and automatically pauses while the user is typing in the search bar so V8 compilation
+ *   NEVER freezes the cursor or delays keystrokes.
  */
 export type PrefetchChunkKey =
   | "place"
@@ -31,6 +33,15 @@ export type PrefetchChunkKey =
   | "map";
 
 const LOADED_CHUNKS = new Set<string>();
+let typingPauseUntil = 0;
+
+/**
+ * Call on search input keystrokes/focus to pause background chunk compilation
+ * so the main thread stays 100% dedicated to 0ms Google-grade typing responsiveness.
+ */
+export function markUserTypingActive(durationMs = 900): void {
+  typingPauseUntil = Math.max(typingPauseUntil, Date.now() + durationMs);
+}
 
 const CHUNK_LOADERS: Record<PrefetchChunkKey, () => Promise<unknown>> = {
   place: () => import("../components/CopoPlaceDrawer"),
@@ -86,8 +97,8 @@ export function prefetchChunk(key: PrefetchChunkKey): void {
 let coreWarmupScheduled = false;
 
 /**
- * Warms every user-facing interactive chunk in gentle staggered tiers right after first paint
- * so clicking ANY button on desktop or mobile opens instantaneously with zero Suspense delay.
+ * Gently warms interactive chunks ONE AT A TIME during idle slices after initial settle,
+ * automatically yielding whenever the user is actively typing so search input stays 0ms smooth.
  */
 export function scheduleCoreChunkWarmup(): () => void {
   if (typeof window === "undefined" || coreWarmupScheduled) {
@@ -97,43 +108,65 @@ export function scheduleCoreChunkWarmup(): () => void {
 
   const isMobileViewport = window.innerWidth < 768;
 
-  // Tier 1 (40ms): Drawers, sheets, search & add-review triggered immediately by user clicks
-  const tier1: PrefetchChunkKey[] = isMobileViewport
-    ? ["place", "creator", "search", "create", "guest", "comments", "share", "passkey", "auth"]
-    : ["place", "creator", "comments", "share", "create", "guest", "passkey", "auth", "search"];
+  const queue: PrefetchChunkKey[] = isMobileViewport
+    ? [
+        "place", "search", "create", "creator", "guest", "comments", "share", "passkey",
+        "following", "bookmarks", "messages", "notifications", "more", "discover",
+        "business", "auth", "legal", "report", "language", "notif_settings", "compare", "handoff"
+      ]
+    : [
+        "place", "creator", "create", "comments", "share", "guest", "passkey", "search",
+        "following", "bookmarks", "messages", "notifications", "more", "discover",
+        "business", "auth", "legal", "report", "language", "notif_settings", "compare", "handoff"
+      ];
 
-  // Tier 2 (160ms): Every top-bar, mobile-dock, and footer destination
-  const tier2: PrefetchChunkKey[] = [
-    "following",
-    "bookmarks",
-    "business",
-    "messages",
-    "notifications",
-    "more",
-    "discover",
-    "legal",
-    "report",
-  ];
+  let idx = 0;
+  let cancelled = false;
+  let timerId: number | null = null;
+  let idleId: number | null = null;
 
-  // Tier 3 (320ms): Secondary modals (language picker, notification settings, compare, handoff)
-  const tier3: PrefetchChunkKey[] = [
-    "language",
-    "notif_settings",
-    "compare",
-    "handoff",
-  ];
-
-  const runTier = (keys: PrefetchChunkKey[]) => {
-    for (const k of keys) prefetchChunk(k);
+  const scheduleNext = (delayMs: number) => {
+    if (cancelled || idx >= queue.length) return;
+    timerId = window.setTimeout(() => {
+      if (cancelled || idx >= queue.length) return;
+      // Never compile a background JS bundle while the user is actively typing
+      const now = Date.now();
+      if (now < typingPauseUntil) {
+        scheduleNext(Math.max(300, typingPauseUntil - now + 150));
+        return;
+      }
+      const runOne = () => {
+        if (cancelled || idx >= queue.length) return;
+        if (Date.now() < typingPauseUntil) {
+          scheduleNext(350);
+          return;
+        }
+        // Skip chunks already prefetched via hover/touch
+        while (idx < queue.length && LOADED_CHUNKS.has(queue[idx])) {
+          idx++;
+        }
+        if (idx < queue.length) {
+          prefetchChunk(queue[idx]);
+          idx++;
+        }
+        scheduleNext(220);
+      };
+      const ric = (window as any).requestIdleCallback as ((cb: () => void, opts?: { timeout: number }) => number) | undefined;
+      if (typeof ric === "function") {
+        idleId = ric(runOne, { timeout: 600 });
+      } else {
+        runOne();
+      }
+    }, delayMs);
   };
 
-  const t1 = window.setTimeout(() => runTier(tier1), 40);
-  const t2 = window.setTimeout(() => runTier(tier2), 160);
-  const t3 = window.setTimeout(() => runTier(tier3), 320);
+  // Let initial homepage render, search bar focus, and first interaction run with 100% uncontested CPU
+  scheduleNext(900);
 
   return () => {
-    window.clearTimeout(t1);
-    window.clearTimeout(t2);
-    window.clearTimeout(t3);
+    cancelled = true;
+    if (timerId !== null) window.clearTimeout(timerId);
+    const cic = (window as any).cancelIdleCallback as ((id: number) => void) | undefined;
+    if (idleId !== null && typeof cic === "function") cic(idleId);
   };
 }

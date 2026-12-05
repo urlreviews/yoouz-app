@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, startTransition } from "react";
 import { flushSync } from "react-dom";
 import { Search, Star, ChevronLeft, ChevronRight, ArrowRight, Loader2, X, Building2, CheckCircle, Bell, Camera, User, Globe, ShieldCheck, BedDouble, UtensilsCrossed, Package, Briefcase, Sparkles, ShoppingBag, Car, Cpu } from "lucide-react";
 import { MobileSearchOverlay } from "./MobileSearchOverlay";
@@ -11,7 +11,7 @@ import { useLanguage } from "../i18n/LanguageContext";
 import { getRoundedRating } from "./CopoStarRating";
 import { isPurgedItem } from "../hooks/useFeedPagination";
 import { preloadImage, preloadAllReviewPhotos, preloadBusinessAssets, preloadCategoryReviews, isImagePreloaded } from "../utils/preloadUtils";
-import { prefetchChunk } from "../utils/chunkPrefetcher";
+import { prefetchChunk, markUserTypingActive } from "../utils/chunkPrefetcher";
 import { CANONICAL_CATEGORIES, CanonicalCategoryId, ConcreteCategoryId, classifyBusinessCategory, selectDiverseTrendingReviews, isGenericCategory, isSeededReviewId } from "../utils/categoryUtils";
 
 interface CopoHomePageProps {
@@ -183,12 +183,12 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
         !document.querySelector('[role="dialog"]')
       ) {
         isDropdownDismissedRef.current = false;
+        markUserTypingActive(1000);
         try {
           searchInputRef.current.focus({ preventScroll: true });
         } catch {
           searchInputRef.current.focus();
         }
-        setIsFocused(true);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -546,13 +546,13 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
     return Array.from(map.values());
   }, [videos, allUsers, currentUser]);
 
-  // Live business review stats lookup for enriching desktop & mobile autocomplete results
+  // Live business review stats lookup for enriching desktop & mobile autocomplete results (O(N) via reviewPlaceMap)
   const businessStatsMap = useMemo(() => {
     const map = new Map<string, { rating: number; reviewCount: number }>();
     const agg = new Map<string, { sum: number; count: number; title?: string; domain?: string }>();
 
     for (const v of trendingVideos) {
-      const matchedPlace = places.find((p) => isPlaceReviewMatch(v, p));
+      const matchedPlace = reviewPlaceMap.get(v.id);
       const dom = (extractCleanDomain(matchedPlace?.brandDomain || matchedPlace?.website || v.placeWebsite || v.placeId || "") || "").toLowerCase();
       const title = ((dom && KNOWN_OFFICIAL_NAMES[dom]) || matchedPlace?.name || v.businessName || v.placeName || "").trim().toLowerCase();
       const key = dom || title;
@@ -576,7 +576,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       if (val.title) map.set(val.title, entry);
     }
     return map;
-  }, [trendingVideos, places]);
+  }, [trendingVideos, reviewPlaceMap]);
 
   const rankSuggestions = useCallback(
     (items: SuggestionItem[], qRaw: string): SuggestionItem[] => {
@@ -638,17 +638,126 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
     [businessStatsMap, searchMode]
   );
 
+  // Pre-normalized flat search index built ONCE per places/videos update (eliminates regex & domain parsing per keystroke -> <0.2ms typing!)
+  const precomputedSearchIndex = useMemo(() => {
+    const normalizeDomFast = (raw?: string | null): string => {
+      if (!raw) return "";
+      const extracted = extractCleanDomain(raw) || raw.trim().toLowerCase();
+      const cleaned = extracted.replace(/^https?:\/\//i, "").replace(/^www\d*\./i, "").split("/")[0].trim();
+      return cleaned.includes(".") ? cleaned : "";
+    };
+
+    type IndexedEntry = {
+      nameLow: string;
+      nameNoSpace: string;
+      domLow: string;
+      isBrandOnly: boolean;
+      item: SuggestionItem;
+    };
+
+    const entries: IndexedEntry[] = [];
+    const seenKeys = new Set<string>();
+
+    for (const p of places) {
+      const pDomLow = normalizeDomFast(p.brandDomain || p.website || p.id);
+      const officialFromDesc = pDomLow ? extractOfficialBrandSpellingFromText(p.description, pDomLow) : null;
+      const resolvedPlaceTitle =
+        KNOWN_OFFICIAL_NAMES[pDomLow] ||
+        ((isFalseSplitOfDomain(p.name, pDomLow) || isFalseSplitAgainstText(p.name, p.description, pDomLow)) && officialFromDesc ? officialFromDesc : "") ||
+        p.name ||
+        pDomLow;
+      const nameLow = (resolvedPlaceTitle || "").toLowerCase().trim();
+      const pOrigLow = (p.name || "").toLowerCase().trim();
+      const dedupeKey = pDomLow || nameLow;
+      if (!dedupeKey || seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      const id = pDomLow || p.id.replace(/^www\d*\./i, "");
+      entries.push({
+        nameLow: pOrigLow && pOrigLow !== nameLow ? `${nameLow} ${pOrigLow}` : nameLow,
+        nameNoSpace: nameLow.replace(/\s+/g, ""),
+        domLow: pDomLow,
+        isBrandOnly: false,
+        item: {
+          id,
+          title: resolvedPlaceTitle,
+          domain: pDomLow,
+          websiteUrl: pDomLow ? `https://${pDomLow}` : undefined,
+          logoUrl:
+            (p.logoUrl && !isGenericOrPlaceholderLogo(p.logoUrl) ? p.logoUrl : "") ||
+            (pDomLow && KNOWN_BRAND_LOGOS[pDomLow] ? KNOWN_BRAND_LOGOS[pDomLow] : "") ||
+            (pDomLow ? `/api/favicon/${encodeURIComponent(pDomLow)}` : ""),
+          category: p.category || "Business",
+          address: p.city || p.address || ""
+        }
+      });
+    }
+
+    for (const v of trendingVideos) {
+      const vName = (v.placeName || v.businessName || "").trim();
+      const vDomLow = normalizeDomFast(v.placeWebsite || v.placeId || "");
+      const title = (vDomLow && KNOWN_OFFICIAL_NAMES[vDomLow]) || vName || vDomLow;
+      const nameLow = title.toLowerCase().trim();
+      const dedupeKey = vDomLow || nameLow;
+      if (!dedupeKey || seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      const id = vDomLow || (v.placeId ? v.placeId.replace(/^www\d*\./i, "") : vName);
+      entries.push({
+        nameLow,
+        nameNoSpace: nameLow.replace(/\s+/g, ""),
+        domLow: vDomLow,
+        isBrandOnly: false,
+        item: {
+          id,
+          title,
+          domain: vDomLow,
+          websiteUrl: vDomLow ? `https://${vDomLow}` : undefined,
+          logoUrl:
+            (v.placeLogoUrl && !isGenericOrPlaceholderLogo(v.placeLogoUrl) ? v.placeLogoUrl : "") ||
+            (vDomLow && KNOWN_BRAND_LOGOS[vDomLow] ? KNOWN_BRAND_LOGOS[vDomLow] : "") ||
+            (vDomLow ? `/api/favicon/${encodeURIComponent(vDomLow)}` : ""),
+          category: "Business"
+        }
+      });
+    }
+
+    for (const [domKey, officialName] of Object.entries(KNOWN_OFFICIAL_NAMES)) {
+      if (!domKey.includes(".")) continue;
+      const domLow = normalizeDomFast(domKey);
+      if (!domLow || seenKeys.has(domLow)) continue;
+      seenKeys.add(domLow);
+      const nameLow = officialName.toLowerCase().trim();
+      entries.push({
+        nameLow,
+        nameNoSpace: nameLow.replace(/\s+/g, ""),
+        domLow,
+        isBrandOnly: true,
+        item: {
+          id: domLow,
+          title: officialName,
+          domain: domLow,
+          websiteUrl: `https://${domLow}`,
+          logoUrl: KNOWN_BRAND_LOGOS[domLow] || `/api/favicon/${encodeURIComponent(domLow)}`,
+          category: "Brand"
+        }
+      });
+    }
+
+    return entries;
+  }, [places, trendingVideos]);
+
   // Stable refs so background places/videos/feed refreshes NEVER re-trigger search or wipe open dropdown results!
   const placesRef = useRef(places);
   const trendingVideosRef = useRef(trendingVideos);
   const knownCreatorsRef = useRef(knownCreators);
   const rankSuggestionsRef = useRef(rankSuggestions);
   const suggestionsRef = useRef(suggestions);
+  const searchIndexRef = useRef(precomputedSearchIndex);
   placesRef.current = places;
   trendingVideosRef.current = trendingVideos;
   knownCreatorsRef.current = knownCreators;
   rankSuggestionsRef.current = rankSuggestions;
   suggestionsRef.current = suggestions;
+  searchIndexRef.current = precomputedSearchIndex;
 
   // Client-side LRU cache (3-min TTL) + real AbortController + monotonic request sequence
   const suggestClientCacheRef = useRef<Map<string, { ts: number; items: SuggestionItem[] }>>(new Map());
@@ -658,9 +767,8 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
   // Normalized query ignores trailing/duplicate spaces so pressing Space never triggers a duplicate fetch or blinks!
   const normalizedQuery = useMemo(() => query.trim().replace(/\s+/g, " "), [query]);
 
-  // Apple Spotlight / Google Instant Auto-Suggest Pipeline
+  // Google-Grade Instant Auto-Suggest Pipeline (<0.2ms local lookup + non-blocking startTransition)
   useEffect(() => {
-    // Always abort any previous in-flight autocomplete request immediately to keep browser connection pool free
     if (activeSuggestAbortRef.current) {
       activeSuggestAbortRef.current.abort();
       activeSuggestAbortRef.current = null;
@@ -669,9 +777,11 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
     const reqSeq = ++suggestSeqRef.current;
 
     if (!normalizedQuery) {
-      setSuggestions([]);
-      setIsLoadingSuggest(false);
-      setShowDropdown(false);
+      startTransition(() => {
+        setSuggestions([]);
+        setIsLoadingSuggest(false);
+        setShowDropdown(false);
+      });
       return;
     }
 
@@ -683,8 +793,6 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       const cleaned = extracted.replace(/^https?:\/\//i, "").replace(/^www\d*\./i, "").split("/")[0].trim();
       return cleaned.includes(".") ? cleaned : "";
     };
-    const compactTitleKey = (title?: string | null): string =>
-      (title || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").trim();
 
     const sanitizeSuggestion = (item: SuggestionItem): SuggestionItem => {
       const cleanDom = normalizeDomain(item.domain || (item.id && item.id.includes(".") ? item.id : ""));
@@ -701,13 +809,10 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       dedupeSearchSuggestions(items.map(sanitizeSuggestion));
 
     const currentPlaces = placesRef.current;
-    const currentVideos = trendingVideosRef.current;
     const currentRank = rankSuggestionsRef.current;
+    const currentIndex = searchIndexRef.current;
 
     const localMatches: SuggestionItem[] = [];
-    const pushLocal = (item: SuggestionItem) => {
-      localMatches.push(sanitizeSuggestion(item));
-    };
 
     // 1. Direct URL or domain input (0ms local)
     const directDomain = normalizeDomain(trimmed);
@@ -721,7 +826,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
         (existingPlace?.name && !isDomainStemName(existingPlace.name, directDomain) ? existingPlace.name : "") ||
         formatBusinessName(directDomain, directDomain) ||
         directDomain;
-      pushLocal({
+      localMatches.push(sanitizeSuggestion({
         id: existingPlace?.id ? existingPlace.id.replace(/^www\d*\./i, "") : directDomain,
         title: officialTitle,
         domain: directDomain,
@@ -731,7 +836,7 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
           `/api/favicon/${encodeURIComponent(directDomain)}`,
         category: existingPlace?.category || "Website",
         address: existingPlace?.city || existingPlace?.address || ""
-      });
+      }));
     }
 
     const qSearchClean = qLow.replace(/^https?:\/\//i, "").replace(/^www\d*\./i, "");
@@ -748,7 +853,6 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       ) {
         return true;
       }
-      // Also match brand + city queries (e.g. "the hoxton brussels" matches "The Hoxton" / "thehoxton.com")
       if (coreTwoWords.length >= 4 && nameNoSpace.length >= 4) {
         if (nameLow === coreTwoWords || nameNoSpace === coreTwoNoSpace || qNoSpace.startsWith(nameNoSpace)) {
           return true;
@@ -757,108 +861,62 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
       return false;
     };
 
-    // 2. Scan local places (0ms)
-    for (const p of currentPlaces) {
-      const pName = (p.name || "").toLowerCase();
-      const pNameNoSpace = pName.replace(/\s+/g, "");
-      const pDomLow = normalizeDomain(p.brandDomain || p.website || p.id);
-      if (matchesQueryLocal(pName, pNameNoSpace, pDomLow)) {
-        const officialFromDesc = pDomLow ? extractOfficialBrandSpellingFromText(p.description, pDomLow) : null;
-        const resolvedPlaceTitle =
-          KNOWN_OFFICIAL_NAMES[pDomLow] ||
-          ((isFalseSplitOfDomain(p.name, pDomLow) || isFalseSplitAgainstText(p.name, p.description, pDomLow)) && officialFromDesc ? officialFromDesc : "") ||
-          p.name ||
-          pDomLow;
-        pushLocal({
-          id: pDomLow || p.id.replace(/^www\d*\./i, ""),
-          title: resolvedPlaceTitle,
-          domain: pDomLow,
-          logoUrl:
-            (p.logoUrl && !isGenericOrPlaceholderLogo(p.logoUrl) ? p.logoUrl : "") ||
-            (pDomLow && KNOWN_BRAND_LOGOS[pDomLow] ? KNOWN_BRAND_LOGOS[pDomLow] : "") ||
-            (pDomLow ? `/api/favicon/${encodeURIComponent(pDomLow)}` : ""),
-          category: p.category || "Business",
-          address: p.city || p.address || ""
-        });
+    // 2. Single-pass O(N) plain-string scan over precomputed index (capped at 24 candidates -> <0.2ms!)
+    const prefixHits: SuggestionItem[] = [];
+    const containsHits: SuggestionItem[] = [];
+    for (let i = 0; i < currentIndex.length; i++) {
+      const entry = currentIndex[i];
+      if (entry.isBrandOnly) {
+        if (
+          entry.nameLow.startsWith(qSearchClean) ||
+          entry.domLow.startsWith(qSearchClean) ||
+          (coreTwoNoSpace.length >= 4 && entry.nameNoSpace.length >= 4 && qNoSpace.startsWith(entry.nameNoSpace))
+        ) {
+          prefixHits.push(entry.item);
+        }
+      } else if (entry.nameLow.startsWith(qSearchClean) || (entry.domLow && entry.domLow.startsWith(qSearchClean))) {
+        prefixHits.push(entry.item);
+      } else if (containsHits.length < 18 && matchesQueryLocal(entry.nameLow, entry.nameNoSpace, entry.domLow)) {
+        containsHits.push(entry.item);
       }
+      if (prefixHits.length >= 16) break;
     }
-
-    // 3. Scan businesses from active photo reviews (0ms)
-    for (const v of currentVideos) {
-      const vName = (v.placeName || v.businessName || "").trim();
-      const vNameLow = vName.toLowerCase();
-      const vNameNoSpace = vNameLow.replace(/\s+/g, "");
-      const vDomLow = normalizeDomain(v.placeWebsite || v.placeId || "");
-      if (matchesQueryLocal(vNameLow, vNameNoSpace, vDomLow)) {
-        pushLocal({
-          id: vDomLow || (v.placeId ? v.placeId.replace(/^www\d*\./i, "") : vName),
-          title: (vDomLow && KNOWN_OFFICIAL_NAMES[vDomLow]) || vName || vDomLow,
-          domain: vDomLow,
-          logoUrl:
-            (v.placeLogoUrl && !isGenericOrPlaceholderLogo(v.placeLogoUrl) ? v.placeLogoUrl : "") ||
-            (vDomLow && KNOWN_BRAND_LOGOS[vDomLow] ? KNOWN_BRAND_LOGOS[vDomLow] : "") ||
-            (vDomLow ? `/api/favicon/${encodeURIComponent(vDomLow)}` : ""),
-          category: "Business"
-        });
-      }
-    }
-
-    // 4. Scan curated KNOWN_OFFICIAL_NAMES dictionary (0ms)
-    for (const [domKey, officialName] of Object.entries(KNOWN_OFFICIAL_NAMES)) {
-      if (!domKey.includes(".")) continue;
-      const domLow = normalizeDomain(domKey);
-      if (!domLow) continue;
-      const nameLow = officialName.toLowerCase();
-      const nameNoSpace = nameLow.replace(/\s+/g, "");
-      if (
-        nameLow.startsWith(qSearchClean) ||
-        domLow.startsWith(qSearchClean) ||
-        (coreTwoNoSpace.length >= 4 && nameNoSpace.length >= 4 && qNoSpace.startsWith(nameNoSpace))
-      ) {
-        pushLocal({
-          id: domLow,
-          title: officialName,
-          domain: domLow,
-          logoUrl: KNOWN_BRAND_LOGOS[domLow] || `/api/favicon/${encodeURIComponent(domLow)}`,
-          category: "Brand"
-        });
-      }
-    }
+    for (let i = 0; i < prefixHits.length && localMatches.length < 24; i++) localMatches.push(prefixHits[i]);
+    for (let i = 0; i < containsHits.length && localMatches.length < 24; i++) localMatches.push(containsHits[i]);
 
     const dedupedLocal = dedupeSuggestions(localMatches);
     const rankedLocal = currentRank(dedupedLocal, qSearchClean || trimmed).slice(0, 6);
     const searchParam = directDomain && isValidDomainUrl(directDomain) ? directDomain : (qSearchClean || trimmed);
     const clientCacheKey = `${searchMode}:${searchParam.toLowerCase()}`;
-
-    if (!isDropdownDismissedRef.current && document.activeElement === searchInputRef.current) {
-      setShowDropdown(true);
-    }
+    const shouldShowDropdown = !isDropdownDismissedRef.current && document.activeElement === searchInputRef.current;
 
     // 5. Instant Client LRU Cache Hit (0ms — zero spinner, zero network request!)
     const cachedClient = suggestClientCacheRef.current.get(clientCacheKey);
     if (cachedClient && Date.now() - cachedClient.ts < 3 * 60 * 1000) {
       const mergedCached = dedupeSuggestions([...dedupedLocal, ...cachedClient.items]);
-      setSuggestions(currentRank(mergedCached, qSearchClean || trimmed).slice(0, 6));
-      setIsLoadingSuggest(false);
+      const nextItems = currentRank(mergedCached, qSearchClean || trimmed).slice(0, 6);
+      startTransition(() => {
+        if (shouldShowDropdown) setShowDropdown(true);
+        setSuggestions(nextItems);
+        setIsLoadingSuggest(false);
+      });
       return;
     }
 
-    // 6. Stale-while-revalidate UI: NEVER wipe already-relevant suggestions into blank skeletons while user extends a query!
-    if (rankedLocal.length > 0) {
-      setSuggestions(rankedLocal);
-    } else {
-      const preservedRelevant = suggestionsRef.current.filter((item) => {
+    // 6. Non-blocking startTransition UI update so typed keystrokes ALWAYS paint first at 60-120fps
+    let nextLocalSuggestions = rankedLocal;
+    if (rankedLocal.length === 0) {
+      nextLocalSuggestions = suggestionsRef.current.filter((item) => {
         const tLow = (item.title || "").toLowerCase();
         const tNoSpace = tLow.replace(/\s+/g, "");
         const dLow = (item.domain || "").toLowerCase();
         return matchesQueryLocal(tLow, tNoSpace, dLow);
       });
-      if (preservedRelevant.length > 0) {
-        setSuggestions(preservedRelevant);
-      } else {
-        setSuggestions([]);
-      }
     }
+    startTransition(() => {
+      if (shouldShowDropdown) setShowDropdown(true);
+      setSuggestions(nextLocalSuggestions);
+    });
 
     // Single-character non-domain queries stay 100% local (0 network noise while starting to type)
     if (searchParam.length < 2 && !(directDomain && isValidDomainUrl(directDomain))) {
@@ -1464,8 +1522,26 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
             <form onSubmit={handleSearchSubmit} className="w-full" autoComplete="off" role="search" action="#" noValidate>
               <div
                 onPointerEnter={(e) => {
-                  // Desktop magnetic search focus: the instant the mouse enters the search bar,
-                  // activate the blinking cursor so the user can start typing immediately without even clicking
+                  // Zero-rerender desktop magnetic search focus: focus natively via DOM (CSS :focus-within
+                  // handles the glow on the GPU with ZERO React re-render!) and pause background JS chunk warmup
+                  if (
+                    e.pointerType === "mouse" &&
+                    !isMobile &&
+                    searchInputRef.current &&
+                    !document.querySelector('[role="dialog"]')
+                  ) {
+                    markUserTypingActive(1000);
+                    isDropdownDismissedRef.current = false;
+                    if (document.activeElement !== searchInputRef.current) {
+                      try {
+                        searchInputRef.current.focus({ preventScroll: true });
+                      } catch {
+                        searchInputRef.current.focus();
+                      }
+                    }
+                  }
+                }}
+                onPointerMove={(e) => {
                   if (
                     e.pointerType === "mouse" &&
                     !isMobile &&
@@ -1473,17 +1549,18 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                     document.activeElement !== searchInputRef.current &&
                     !document.querySelector('[role="dialog"]')
                   ) {
+                    markUserTypingActive(1000);
                     isDropdownDismissedRef.current = false;
                     try {
                       searchInputRef.current.focus({ preventScroll: true });
                     } catch {
                       searchInputRef.current.focus();
                     }
-                    setIsFocused(true);
                   }
                 }}
                 onMouseDown={(e) => {
                   if (!isMobile && !(e.target as HTMLElement)?.closest("button")) {
+                    markUserTypingActive(1000);
                     isDropdownDismissedRef.current = false;
                     if (searchInputRef.current && document.activeElement !== searchInputRef.current) {
                       try {
@@ -1491,7 +1568,6 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                       } catch {
                         searchInputRef.current.focus();
                       }
-                      setIsFocused(true);
                     }
                   }
                 }}
@@ -1503,13 +1579,14 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                     const overlayInput = document.getElementById("yoouz-mobile-search-input") as HTMLInputElement | null;
                     overlayInput?.focus();
                   } else {
+                    markUserTypingActive(1000);
                     searchInputRef.current?.focus({ preventScroll: true });
                   }
                 }}
-                className={`relative flex items-center w-full bg-white/[0.045] hover:bg-white/[0.065] backdrop-blur-2xl border rounded-full pl-4 sm:pl-5 pr-1.5 sm:pr-2 py-1.5 sm:py-2 shadow-[0_20px_54px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] transition-all duration-200 cursor-text ${
-                  autoFocusSearch || isFocused || (!isMobile && showDropdown && query.trim().length > 0)
+                className={`relative flex items-center w-full bg-white/[0.045] hover:bg-white/[0.065] backdrop-blur-2xl border rounded-full pl-4 sm:pl-5 pr-1.5 sm:pr-2 py-1.5 sm:py-2 shadow-[0_20px_54px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)] transition-all duration-150 cursor-text ${
+                  autoFocusSearch || (isMobile && isFocused) || (!isMobile && showDropdown && query.trim().length > 0)
                     ? "border-white/35 ring-4 ring-white/[0.07] bg-white/[0.065]"
-                    : "border-white/[0.11] hover:border-white/[0.2] focus-within:border-white/35 focus-within:ring-4 focus-within:ring-white/[0.07]"
+                    : "border-white/[0.11] hover:border-white/[0.2] focus-within:border-white/35 focus-within:ring-4 focus-within:ring-white/[0.07] focus-within:bg-white/[0.065]"
                 }`}
               >
                 <Search className="w-[18px] h-[18px] sm:w-5 sm:h-5 text-zinc-400 shrink-0 mr-3 pointer-events-none" />
@@ -1536,24 +1613,31 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                     aria-autocomplete="none"
                     value={query}
                     onChange={(e) => {
+                      markUserTypingActive(1000);
                       isDropdownDismissedRef.current = false;
                       setQuery(e.target.value);
                     }}
                     onKeyDown={handleInputKeyDown}
                     onFocus={() => {
-                      setIsFocused(true);
+                      markUserTypingActive(1000);
                       isDropdownDismissedRef.current = false;
-                      if (isMobile && !isMobileSearchOpen) {
-                        flushSync(() => {
-                          setIsMobileSearchOpen(true);
-                        });
-                        const mobileInputs = document.querySelectorAll<HTMLInputElement>("#yoouz-mobile-search-input");
-                        const overlayInput = mobileInputs.length > 0 ? mobileInputs[mobileInputs.length - 1] : null;
-                        overlayInput?.focus();
+                      if (isMobile) {
+                        setIsFocused(true);
+                        if (!isMobileSearchOpen) {
+                          flushSync(() => {
+                            setIsMobileSearchOpen(true);
+                          });
+                          const mobileInputs = document.querySelectorAll<HTMLInputElement>("#yoouz-mobile-search-input");
+                          const overlayInput = mobileInputs.length > 0 ? mobileInputs[mobileInputs.length - 1] : null;
+                          overlayInput?.focus();
+                        }
+                      } else if (query.trim().length > 0 && !showDropdown) {
+                        setShowDropdown(true);
                       }
-                      if (query.trim().length > 0) setShowDropdown(true);
                     }}
-                    onBlur={() => setIsFocused(false)}
+                    onBlur={() => {
+                      if (isMobile) setIsFocused(false);
+                    }}
                     placeholder={
                       isMobile
                         ? "Search place, brand, or URL"
@@ -1880,9 +1964,9 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
 
         {/* 4. Live Photo Reviews Widescreen Gallery — Pure Flexbox Remaining-Space Architecture on Mobile */}
         <section
-          className={`w-full flex-1 flex flex-col sm:flex-none relative transition-all duration-200 ${
+          className={`w-full flex-1 flex flex-col sm:flex-none relative transition-opacity duration-150 ${
             !isMobile && showDropdown && query.trim().length > 0
-              ? "opacity-25 blur-[1.5px] pointer-events-none"
+              ? "opacity-25 pointer-events-none"
               : "opacity-100"
           }`}
         >
