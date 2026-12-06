@@ -1359,12 +1359,12 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                   triggerHaptic("light");
                   setIsAuditModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white transition-all cursor-pointer"
-                title="Open full activity audit & charts"
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.11] hover:border-[#E8C78A]/40 text-xs font-medium text-zinc-100 hover:text-white transition-all cursor-pointer whitespace-nowrap"
+                title="Open full review report"
               >
-                <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="sm:hidden">Audit</span>
-                <span className="hidden sm:inline">Full Audit</span>
+                <Maximize2 className="w-3.5 h-3.5 text-[#E8C78A] shrink-0" />
+                <span className="sm:hidden">Report</span>
+                <span className="hidden sm:inline">Full Report</span>
               </button>
             )}
 

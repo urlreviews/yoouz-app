@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { Star, BarChart3, Activity, Layers, Maximize2 } from "lucide-react";
+import { Star, BarChart3, Activity, Layers } from "lucide-react";
 import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
 
 interface ReviewerAuditChartsProps {
   timeline: UserIntegrityTimelineResponse;
-  /** Compact mode uses a sleek 3-tab segmented switcher (ideal for mobile & narrow sidebar); full mode renders all 3 charts stacked (ideal for centered desktop modal). */
+  /** Compact mode uses a clean 3-tab segmented switcher (Ratings | Activity | Places); full mode stacks all 3 inside the modal. */
   mode?: "compact" | "full";
-  /** Desktop-only callback to open the centered Full Audit Pop-Up Modal */
   onExpandFullView?: () => void;
 }
 
@@ -60,13 +59,12 @@ function formatShortDay(ms: number): string {
 }
 
 /**
- * Objective, factual reviewer pattern charts inspired by public-profile forensic review audits.
- * Uses strictly verifiable Bunny Database metrics (zero synthetic trust scores, zero accusatory labels).
+ * Clean Obsidian & Champagne-Gold reviewer pattern charts.
+ * Zero green/blue clashes, comfortable typography, plain-English labels.
  */
 export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
   timeline,
   mode = "compact",
-  onExpandFullView,
 }) => {
   const entries = timeline.entries || [];
   const [activeChart, setActiveChart] = useState<"ratings" | "cadence" | "mix">("ratings");
@@ -87,7 +85,7 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
     const extremeCount = starCounts[5] + starCounts[1];
     const extremePct = Math.round((extremeCount / total) * 100);
 
-    // 2. Posting Cadence & Burst-and-Gap Analysis (sorted oldest -> newest)
+    // 2. Posting Pace (sorted oldest -> newest)
     const sortedAsc = [...entries].sort((a, b) => a.createdAtMs - b.createdAtMs);
     const firstMs = sortedAsc[0].createdAtMs;
     const lastMs = sortedAsc[sortedAsc.length - 1].createdAtMs;
@@ -140,7 +138,7 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
     }
     const maxBucketCount = Math.max(1, ...cadenceBuckets.map((b) => b.count));
 
-    // 3. Venue Verification Mix & Normalized Business Category Spread
+    // 3. Places & Categories Mix
     let verifiedPhysical = 0;
     let onlineOrders = 0;
     let unverifiedPhysical = 0;
@@ -192,40 +190,44 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
   const hasBurstPeak = stats.peak24h >= 3;
 
   const ratingsPanel = (
-    <div className="p-3.5 space-y-2.5">
+    <div className="p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
-          <BarChart3 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <span>Rating Distribution</span>
+        <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
+          <BarChart3 className="w-3.5 h-3.5 text-[#E8C78A] shrink-0" />
+          <span>Rating Breakdown</span>
         </div>
-        <div className="text-[10.5px] text-zinc-400">
-          <span>Avg {stats.avgRating.toFixed(1)}★</span>
+        <div className="text-xs text-zinc-400">
+          <span className="text-zinc-200 font-medium">Avg {stats.avgRating.toFixed(1)}★</span>
           <span className="mx-1.5 text-zinc-600">·</span>
-          <span className={stats.extremePct === 100 && stats.total >= 5 ? "text-amber-300" : "text-zinc-400"}>
-            {stats.extremePct}% extreme (1★/5★)
+          <span
+            className={
+              stats.extremePct === 100 && stats.total >= 5 ? "text-amber-300" : "text-zinc-400"
+            }
+          >
+            {stats.extremePct}% 1★/5★
           </span>
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         {[5, 4, 3, 2, 1].map((star) => {
           const count = stats.starCounts[star] || 0;
           const pct = stats.total > 0 ? Math.round((count / stats.total) * 100) : 0;
           return (
-            <div key={star} className="grid grid-cols-[28px_1fr_52px] items-center gap-2 text-[10.5px]">
-              <div className="flex items-center gap-0.5 text-zinc-300 font-medium">
+            <div key={star} className="grid grid-cols-[32px_1fr_58px] items-center gap-2.5 text-xs">
+              <div className="flex items-center gap-1 text-zinc-200 font-medium">
                 <span>{star}</span>
-                <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400 shrink-0" />
+                <Star className="w-3 h-3 fill-[#E8C78A] text-[#E8C78A] shrink-0" />
               </div>
-              <div className="h-2 rounded-full bg-zinc-800/90 overflow-hidden">
+              <div className="h-2 rounded-full bg-white/[0.07] overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
-                    star === 5 || star === 1 ? "bg-amber-400/90" : "bg-zinc-400/80"
+                    star === 5 || star === 1 ? "bg-[#E8C78A]" : "bg-zinc-400"
                   }`}
                   style={{ width: `${count > 0 ? Math.max(6, pct) : 0}%` }}
                 />
               </div>
-              <div className="text-right font-mono text-[10px] text-zinc-400">
+              <div className="text-right font-mono text-[11px] text-zinc-400">
                 {count} ({pct}%)
               </div>
             </div>
@@ -236,20 +238,20 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
   );
 
   const cadencePanel = (
-    <div className="p-3.5 space-y-2.5">
+    <div className="p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
-          <Activity className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <span>Posting Cadence</span>
+        <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
+          <Activity className="w-3.5 h-3.5 text-[#E8C78A] shrink-0" />
+          <span>Posting Pace</span>
         </div>
-        <div className="text-[10.5px] text-zinc-400">
-          <span className={hasBurstPeak ? "text-amber-300" : "text-zinc-300"}>
+        <div className="text-xs text-zinc-400">
+          <span className={hasBurstPeak ? "text-amber-300 font-medium" : "text-zinc-200"}>
             Peak 24h: {stats.peak24h}
           </span>
           {stats.medianGapMs != null && (
             <>
               <span className="mx-1.5 text-zinc-600">·</span>
-              <span>Median gap: {formatCompactSpan(stats.medianGapMs)}</span>
+              <span>Typical gap: {formatCompactSpan(stats.medianGapMs)}</span>
             </>
           )}
         </div>
@@ -260,7 +262,7 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
           viewBox="0 0 280 56"
           className="w-full h-14 overflow-visible"
           role="img"
-          aria-label={`Posting cadence chart across ${stats.total} reviews`}
+          aria-label={`Posting pace chart across ${stats.total} reviews`}
         >
           <line
             x1="0"
@@ -275,19 +277,22 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
             const gap = 8;
             const x = i * (barW + gap) + 4;
             const maxBarH = 36;
-            const h = b.count > 0 ? Math.max(6, Math.round((b.count / stats.maxBucketCount) * maxBarH)) : 2;
+            const h =
+              b.count > 0 ? Math.max(6, Math.round((b.count / stats.maxBucketCount) * maxBarH)) : 2;
             const y = 44 - h;
             const isBurst = b.count >= 3 || b.flaggedCount > 0;
             const fill =
               b.count === 0
-                ? "rgba(255,255,255,0.06)"
+                ? "rgba(255,255,255,0.08)"
                 : isBurst
                 ? "#F59E0B"
-                : "#E4E4E7";
+                : "#E8C78A";
             return (
               <g key={b.idx}>
                 <title>
-                  {`${b.label}: ${b.count} ${b.count === 1 ? "review" : "reviews"}${b.flaggedCount > 0 ? ` (${b.flaggedCount} with notice)` : ""}`}
+                  {`${b.label}: ${b.count} ${b.count === 1 ? "review" : "reviews"}${
+                    b.flaggedCount > 0 ? ` (${b.flaggedCount} with notice)` : ""
+                  }`}
                 </title>
                 <rect
                   x={x}
@@ -296,18 +301,18 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
                   height={h}
                   rx="3"
                   fill={fill}
-                  opacity={b.count === 0 ? 0.6 : 0.92}
+                  opacity={b.count === 0 ? 0.6 : 0.94}
                 />
               </g>
             );
           })}
         </svg>
-        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 -mt-1">
+        <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 mt-0.5">
           <span>{formatShortDay(stats.firstMs)}</span>
           <span>
             {stats.spanMs > 0
-              ? `Active span: ${formatCompactSpan(stats.spanMs)}`
-              : "Single timestamp"}
+              ? `Span: ${formatCompactSpan(stats.spanMs)}`
+              : "Single date"}
           </span>
           <span>{formatShortDay(stats.lastMs)}</span>
         </div>
@@ -316,66 +321,67 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
   );
 
   const mixPanel = (
-    <div className="p-3.5 space-y-2.5">
+    <div className="p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
-          <Layers className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <span>Venue Proof &amp; Categories</span>
+        <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
+          <Layers className="w-3.5 h-3.5 text-[#E8C78A] shrink-0" />
+          <span>Places &amp; Categories</span>
         </div>
-        <span className="text-[10.5px] text-zinc-400">
+        <span className="text-xs text-zinc-400">
           {stats.uniqueCategoriesCount}{" "}
           {stats.uniqueCategoriesCount === 1 ? "category" : "categories"}
         </span>
       </div>
 
-      <div className="space-y-1.5">
-        <div className="h-2 w-full rounded-full bg-zinc-800/90 overflow-hidden flex">
+      {/* Cohesive Obsidian & Champagne Gold stacked bar (Zero green/blue) */}
+      <div className="space-y-2">
+        <div className="h-2 w-full rounded-full bg-white/[0.07] overflow-hidden flex">
           {stats.verifiedPhysical > 0 && (
             <div
-              className="h-full bg-emerald-400/90"
+              className="h-full bg-[#E8C78A]"
               style={{ width: `${(stats.verifiedPhysical / stats.total) * 100}%` }}
-              title={`${stats.verifiedPhysical} verified physical venue(s)`}
+              title={`${stats.verifiedPhysical} in-person venue(s)`}
             />
           )}
           {stats.onlineOrders > 0 && (
             <div
-              className="h-full bg-sky-400/90"
+              className="h-full bg-zinc-400"
               style={{ width: `${(stats.onlineOrders / stats.total) * 100}%` }}
               title={`${stats.onlineOrders} online order(s)`}
             />
           )}
           {stats.unverifiedPhysical > 0 && (
             <div
-              className="h-full bg-zinc-500/80"
+              className="h-full bg-zinc-600"
               style={{ width: `${(stats.unverifiedPhysical / stats.total) * 100}%` }}
               title={`${stats.unverifiedPhysical} location unverified`}
             />
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-zinc-400">
-          <span className="inline-flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            <span>{stats.verifiedPhysical} verified physical</span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-300">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#E8C78A]" />
+            <span>{stats.verifiedPhysical} in-person</span>
           </span>
-          <span className="text-zinc-700">·</span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
+          <span className="inline-flex items-center gap-1.5 text-zinc-400">
+            <span className="w-2 h-2 rounded-full bg-zinc-400" />
             <span>{stats.onlineOrders} online</span>
           </span>
-          <span className="text-zinc-700">·</span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-zinc-500" />
-            <span>{stats.unverifiedPhysical} unverified</span>
-          </span>
+          {stats.unverifiedPhysical > 0 && (
+            <span className="inline-flex items-center gap-1.5 text-zinc-500">
+              <span className="w-2 h-2 rounded-full bg-zinc-600" />
+              <span>{stats.unverifiedPhysical} unverified</span>
+            </span>
+          )}
         </div>
       </div>
 
       {stats.topCategories.length > 0 && (
-        <div className="pt-1 space-y-1">
+        <div className="pt-1.5 space-y-1.5 border-t border-white/[0.06]">
           {stats.topCategories.map((cat) => (
-            <div key={cat.name} className="flex items-center justify-between gap-2 text-[10.5px]">
-              <span className="text-zinc-300 truncate">{cat.name}</span>
-              <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+            <div key={cat.name} className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-zinc-200 truncate">{cat.name}</span>
+              <span className="font-mono text-[11px] text-zinc-400 shrink-0">
                 {cat.count} ({cat.pct}%)
               </span>
             </div>
@@ -388,8 +394,8 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
   if (mode === "full") {
     return (
       <section
-        aria-label="Reviewer pattern audit charts"
-        className="rounded-2xl border border-zinc-800/80 bg-zinc-900/65 divide-y divide-zinc-800/75 overflow-hidden tabular-nums"
+        aria-label="Reviewer activity charts"
+        className="rounded-2xl border border-white/[0.08] bg-white/[0.025] divide-y divide-white/[0.07] overflow-hidden tabular-nums"
       >
         {ratingsPanel}
         {cadencePanel}
@@ -398,28 +404,28 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
     );
   }
 
-  // Compact segmented mode (for mobile & narrow desktop side drawer): keeps charts crisp (~155px) so timeline entries stay visible immediately below
+  // Compact mode: clean 3-tab segmented control with zero duplicate expand buttons
   return (
     <section
-      aria-label="Reviewer pattern audit charts"
-      className="rounded-2xl border border-zinc-800/80 bg-zinc-900/65 overflow-hidden tabular-nums"
+      aria-label="Reviewer activity charts"
+      className="rounded-2xl border border-white/[0.08] bg-white/[0.025] overflow-hidden tabular-nums"
     >
-      <div className="px-3 py-2 border-b border-zinc-800/75 flex items-center justify-between gap-2 bg-zinc-950/40">
-        <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-zinc-900 border border-zinc-800">
+      <div className="px-3.5 py-2.5 border-b border-white/[0.07] bg-white/[0.015]">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-zinc-950/90 border border-white/[0.07]">
           {(
             [
               { id: "ratings", label: "Ratings" },
-              { id: "cadence", label: "Cadence" },
-              { id: "mix", label: "Mix" },
+              { id: "cadence", label: "Activity" },
+              { id: "mix", label: "Places" },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveChart(tab.id)}
-              className={`px-2.5 py-1 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`py-1.5 px-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 activeChart === tab.id
-                  ? "bg-zinc-100 text-zinc-950 font-semibold"
+                  ? "bg-white text-zinc-950 font-semibold"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
@@ -427,18 +433,6 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
             </button>
           ))}
         </div>
-
-        {onExpandFullView && (
-          <button
-            type="button"
-            onClick={onExpandFullView}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Open Full Audit View"
-          >
-            <Maximize2 className="w-3 h-3 shrink-0" />
-            <span>Full View</span>
-          </button>
-        )}
       </div>
 
       {activeChart === "ratings" && ratingsPanel}

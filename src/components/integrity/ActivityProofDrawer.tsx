@@ -487,8 +487,8 @@ export const ActivityProofDrawer: React.FC<ActivityProofDrawerProps> = ({
               {/* Existing Reviewer Context Notes */}
               {data.appeals && data.appeals.length > 0 && (
                 <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3.5 space-y-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-300">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#E8C78A]" />
                     <span>Reviewer Context Note</span>
                   </div>
                   {data.appeals.map((appeal) => (

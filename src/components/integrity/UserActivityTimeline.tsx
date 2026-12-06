@@ -6,6 +6,8 @@ import {
   ArrowDown,
   Globe2,
   AlertTriangle,
+  ShieldCheck,
+  ChevronRight,
 } from "lucide-react";
 import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
 import { IntegrityBadgePill } from "./IntegrityBadgePill";
@@ -87,7 +89,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
 
   if (loading) {
     return (
-      <div className="py-12 text-center text-xs text-zinc-400">
+      <div className="py-12 text-center text-sm text-zinc-400">
         Loading activity timeline...
       </div>
     );
@@ -95,91 +97,108 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
 
   if (!timeline || timeline.entries.length === 0) {
     return (
-      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 py-10 px-4 text-center text-xs text-zinc-400">
-        No live photo review timeline activity yet.
+      <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] py-10 px-4 text-center text-sm text-zinc-400">
+        No live photo review activity yet.
       </div>
     );
   }
 
   const cluster = timeline.clusterStatus;
   const liveNotices = timeline.liveNotices || [];
+  const overlapCount = timeline.coReviewerNetworkOverlap?.overlaps?.length || 0;
+  const checkedCount = timeline.coReviewerNetworkOverlap?.checkedReviewsCount ?? 0;
+  const hasAnyFlag = liveNotices.length > 0 || overlapCount > 0 || Boolean(cluster?.detected);
 
   return (
     <div className="space-y-4">
       {hideTopSummary ? (
         <div className="flex items-center justify-between gap-2 pb-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Chronological Activity Timeline
-          </div>
-          <span className="text-[11px] text-zinc-500 tabular-nums">
+          <h3 className="text-sm font-semibold text-white">Review History</h3>
+          <span className="text-xs text-zinc-400 tabular-nums">
             {timeline.totalReviews} {timeline.totalReviews === 1 ? "live photo" : "live photos"}
           </span>
         </div>
       ) : (
         <>
-          {/* Live Transparency Status & Clickable Evidence */}
-          <LiveIntegrityNoticesPanel
-            notices={liveNotices}
-            clusterStatus={cluster}
-            compact
-            onSelectBusiness={onSelectBusiness}
-            onSelectReviewer={onSelectReviewer}
-          />
-
-          {/* Compact Co-Reviewer Network Overlap Status Row -> 1-tap Full Audit */}
-          {timeline.coReviewerNetworkOverlap && onExpandFullView && (
+          {/* Single Unified Review Transparency Row (replaces 2 redundant stacked status boxes) */}
+          {hasAnyFlag ? (
+            <div className="space-y-3">
+              <LiveIntegrityNoticesPanel
+                notices={liveNotices}
+                clusterStatus={cluster}
+                compact
+                onSelectBusiness={onSelectBusiness}
+                onSelectReviewer={onSelectReviewer}
+              />
+              {onExpandFullView && (
+                <button
+                  type="button"
+                  onClick={onExpandFullView}
+                  className="w-full min-h-[44px] rounded-2xl border border-amber-400/35 bg-amber-500/[0.08] hover:bg-amber-500/[0.14] px-4 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-amber-200 truncate">
+                      {overlapCount > 0
+                        ? `${overlapCount} shared reviewer ${
+                            overlapCount === 1 ? "overlap" : "overlaps"
+                          } detected`
+                        : "Inspect full pattern details"}
+                    </div>
+                    <div className="text-xs text-zinc-300 tabular-nums">
+                      Checked across {checkedCount.toLocaleString()} live reviews
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#E8C78A] whitespace-nowrap">
+                    <span>Full Report</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              )}
+            </div>
+          ) : (
             <button
               type="button"
               onClick={onExpandFullView}
-              className={`w-full rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
-                (timeline.coReviewerNetworkOverlap.overlaps?.length || 0) > 0
-                  ? "border-amber-500/35 bg-amber-500/[0.08] hover:bg-amber-500/[0.13] text-amber-200"
-                  : "border-zinc-800/80 bg-zinc-900/60 hover:bg-zinc-900 text-zinc-200"
-              }`}
+              disabled={!onExpandFullView}
+              className="w-full min-h-[48px] rounded-2xl border border-white/[0.09] bg-white/[0.025] hover:bg-white/[0.05] hover:border-[#E8C78A]/35 px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
             >
-              <div className="min-w-0">
-                <div className="text-[11.5px] font-medium truncate">
-                  {(timeline.coReviewerNetworkOverlap.overlaps?.length || 0) > 0
-                    ? `${timeline.coReviewerNetworkOverlap.overlaps.length} shared reviewer ${
-                        timeline.coReviewerNetworkOverlap.overlaps.length === 1
-                          ? "overlap"
-                          : "overlaps"
-                      } across other businesses`
-                    : "0 shared reviewer overlaps across other businesses"}
-                </div>
-                <div className="text-[10.5px] text-zinc-400 tabular-nums mt-0.5">
-                  Checked across {timeline.coReviewerNetworkOverlap.checkedReviewsCount.toLocaleString()} live reviews
+              <div className="flex items-center gap-3 min-w-0">
+                <ShieldCheck className="w-[18px] h-[18px] text-[#E8C78A] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[13px] font-semibold text-white truncate">
+                    All review checks clear
+                  </div>
+                  <div className="text-xs text-zinc-400 tabular-nums truncate">
+                    0 shared reviewer rings · {checkedCount.toLocaleString()} reviews checked
+                  </div>
                 </div>
               </div>
-              <span className="shrink-0 text-[11px] font-medium text-zinc-300 whitespace-nowrap">
-                Full Audit →
-              </span>
+              {onExpandFullView && (
+                <span className="inline-flex items-center gap-1 shrink-0 text-xs font-medium text-[#E8C78A] whitespace-nowrap">
+                  <span>Full Report</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </span>
+              )}
             </button>
           )}
 
-          {/* Compact Segmented Forensic Profile Charts (Ratings | Cadence | Mix) + Full View Trigger */}
-          <ReviewerAuditCharts
-            timeline={timeline}
-            mode="compact"
-            onExpandFullView={onExpandFullView}
-          />
+          {/* Clean Segmented Charts (Ratings | Activity | Places) */}
+          <ReviewerAuditCharts timeline={timeline} mode="compact" />
         </>
       )}
 
-      {/* Interactive Top Cities / Countries Breakdown Bar */}
+      {/* Interactive Location Filter Row */}
       {timeline.topLocations.length > 0 && (
         <div className="space-y-2">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Activity by Location
-          </div>
+          <div className="text-xs font-medium text-zinc-400">Filter by location</div>
           <div className="flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setSelectedLocation("all")}
-              className={`rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
                 selectedLocation === "all"
-                  ? "bg-zinc-100 text-zinc-950 border-zinc-100"
-                  : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700"
+                  ? "bg-white text-zinc-950 border-white font-semibold"
+                  : "bg-white/[0.03] text-zinc-300 border-white/[0.09] hover:border-white/[0.2]"
               }`}
             >
               All ({timeline.totalReviews})
@@ -191,10 +210,10 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                   key={loc.label}
                   type="button"
                   onClick={() => setSelectedLocation(active ? "all" : loc.label)}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
                     active
-                      ? "bg-zinc-100 text-zinc-950 border-zinc-100"
-                      : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700"
+                      ? "bg-white text-zinc-950 border-white font-semibold"
+                      : "bg-white/[0.03] text-zinc-300 border-white/[0.09] hover:border-white/[0.2]"
                   }`}
                 >
                   <span>{loc.label}</span>
@@ -207,7 +226,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
       )}
 
       {/* Chronological Timeline Entries */}
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {filteredEntries.map((entry) => {
           const ts = formatExactTime(entry.createdAt);
           const stars = Math.min(5, Math.max(1, Math.round(entry.rating || 5)));
@@ -241,10 +260,10 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
             <div key={entry.reviewId} className="space-y-2">
               <div
                 onClick={() => onSelectReview?.(entry)}
-                className="group flex items-start gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/75 p-3 hover:border-zinc-700 transition-colors cursor-pointer"
+                className="group flex items-start gap-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5 hover:border-white/[0.18] transition-colors cursor-pointer"
               >
                 {/* Live Photo Thumbnail */}
-                <div className="h-14 w-14 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800 shrink-0">
+                <div className="h-14 w-14 rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] shrink-0">
                   {entry.thumbnailUrl ? (
                     <img
                       src={entry.thumbnailUrl}
@@ -260,41 +279,41 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                 </div>
 
                 {/* Metadata */}
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-zinc-100 truncate">
+                      <div className="text-[13.5px] font-semibold text-white truncate">
                         {entry.businessName}
                       </div>
                       {locText && (
                         <div
-                          className={`flex items-center gap-1 text-[11px] truncate mt-0.5 ${
+                          className={`flex items-center gap-1.5 text-xs truncate mt-0.5 ${
                             !isOnline && !hasVerifiedCoords
                               ? "text-zinc-500 italic"
                               : "text-zinc-400"
                           }`}
                         >
                           {isOnline ? (
-                            <Globe2 className="w-3 h-3 shrink-0 text-zinc-500" />
+                            <Globe2 className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
                           ) : (
-                            <MapPin className="w-3 h-3 shrink-0 text-zinc-500" />
+                            <MapPin className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
                           )}
                           <span className="truncate">{locText}</span>
                         </div>
                       )}
                     </div>
 
-                    {/* Whole-number 1–5 solid stars */}
+                    {/* Whole-number 1–5 solid champagne gold stars */}
                     <div
-                      className="flex items-center gap-0.5 shrink-0"
+                      className="flex items-center gap-0.5 shrink-0 mt-0.5"
                       aria-label={`Rated ${stars} out of 5 stars`}
                     >
                       {[1, 2, 3, 4, 5].map((i) => (
                         <Star
                           key={i}
-                          className={`w-3 h-3 ${
+                          className={`w-3.5 h-3.5 ${
                             i <= stars
-                              ? "fill-amber-400 text-amber-400"
+                              ? "fill-[#E8C78A] text-[#E8C78A]"
                               : "text-zinc-700"
                           }`}
                         />
@@ -302,12 +321,12 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                     </div>
                   </div>
 
-                  {/* Exact Local + UTC Timestamp & Conditional Integrity Pill */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                    <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono">
-                      <Clock className="w-3 h-3 shrink-0" />
+                  {/* Exact Local + UTC Timestamp & Conditional Notice Badge */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono">
+                      <Clock className="w-3 h-3 shrink-0 text-zinc-500" />
                       <span>{ts.local}</span>
-                      <span className="hidden sm:inline text-zinc-600">({ts.utc})</span>
+                      <span className="hidden sm:inline text-zinc-500">({ts.utc})</span>
                     </div>
 
                     <IntegrityBadgePill
@@ -319,7 +338,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                 </div>
               </div>
 
-              {/* Gap Connector Pill between consecutive timeline reviews (strict physical vs online rules; omitted if coordinates unverified) */}
+              {/* Gap Connector between consecutive reviews */}
               {showConnector && conn && (
                 <div className="flex items-center justify-center">
                   <button
@@ -335,30 +354,33 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                         ? onInspectReviewProof(entry.reviewId)
                         : undefined
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[11px] font-medium transition-colors ${
                       isImpossible
                         ? "border-red-500/45 bg-red-500/15 text-red-300 hover:bg-red-500/25 cursor-pointer"
                         : isRapid
-                        ? "border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 cursor-pointer"
-                        : "border-zinc-800 bg-zinc-950 text-zinc-400 cursor-default"
+                        ? "border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+                        : "border-white/[0.08] bg-white/[0.02] text-zinc-400 cursor-default"
                     }`}
                   >
                     {isImpossible ? (
-                      <AlertTriangle className="w-3 h-3 shrink-0 text-red-400" />
+                      <AlertTriangle className="w-3 h-3 text-red-400 shrink-0" />
                     ) : (
                       <ArrowDown className="w-3 h-3 shrink-0" />
                     )}
-
                     {conn.mode === "online" ? (
                       <span>Online order · {formatDuration(conn.elapsedMinutes)} apart</span>
                     ) : (
-                      <span>
-                        {conn.fromCity || conn.fromBusinessName} →{" "}
-                        {conn.toCity || conn.toBusinessName} ·{" "}
-                        {conn.distanceKm!.toLocaleString()} km ·{" "}
-                        {formatDuration(conn.elapsedMinutes)} apart
-                        {isImpossible ? " · Impossible Travel Flag" : ""}
-                      </span>
+                      <>
+                        {isImpossible && <span className="font-semibold">Impossible Travel ·</span>}
+                        {conn.fromCity && conn.toCity && conn.fromCity !== conn.toCity && (
+                          <span className="hidden sm:inline">
+                            {conn.fromCity} → {conn.toCity} ·
+                          </span>
+                        )}
+                        <span>{conn.distanceKm!.toLocaleString()} km</span>
+                        <span>·</span>
+                        <span>{formatDuration(conn.elapsedMinutes)} apart</span>
+                      </>
                     )}
                   </button>
                 </div>
