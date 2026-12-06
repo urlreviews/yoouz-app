@@ -4,6 +4,7 @@ import { MapPin, Camera, Globe2, ShieldCheck, AlertTriangle } from "lucide-react
 interface ReviewerFootprintStripProps {
   homeCity?: string | null;
   homeCountry?: string | null;
+  hideHomeBase?: boolean;
   totalReviews: number;
   uniqueCitiesCount: number;
   uniqueCountriesCount: number;
@@ -19,6 +20,7 @@ interface ReviewerFootprintStripProps {
 export const ReviewerFootprintStrip: React.FC<ReviewerFootprintStripProps> = ({
   homeCity,
   homeCountry,
+  hideHomeBase = false,
   totalReviews,
   uniqueCitiesCount,
   uniqueCountriesCount,
@@ -26,7 +28,7 @@ export const ReviewerFootprintStrip: React.FC<ReviewerFootprintStripProps> = ({
   activeFlagCount = 0,
   onInspectNotices,
 }) => {
-  const homeLabel = [homeCity, homeCountry].filter(Boolean).join(", ");
+  const homeLabel = hideHomeBase ? "" : [homeCity, homeCountry].filter(Boolean).join(", ");
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/70 px-3.5 py-2.5 text-[11px] text-zinc-300">

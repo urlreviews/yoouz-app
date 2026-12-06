@@ -728,9 +728,47 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
   if (!author) return null;
 
   // Filter videos belonging to this author, sorted latest-first
-  const authorVideos = allVideos
+  const rawAuthorVideos = allVideos
     .filter((v) => isAuthorMatch(v, author))
     .sort((a, b) => getReviewTime(b) - getReviewTime(a));
+
+  // Unify client-loaded reviews with BunnyDB integrityTimeline entries so header, summary card, Photos tab, and Timeline tab ALWAYS share the exact same count
+  const authorVideos: VideoReview[] = (() => {
+    const byId = new Map<string, VideoReview>();
+    for (const v of rawAuthorVideos) {
+      if (v?.id) byId.set(v.id, v);
+    }
+    if (integrityTimeline?.entries?.length) {
+      for (const entry of integrityTimeline.entries) {
+        if (!entry?.reviewId || byId.has(entry.reviewId)) continue;
+        byId.set(entry.reviewId, {
+          id: entry.reviewId,
+          mediaType: "photo",
+          photoUrl: entry.thumbnailUrl || "",
+          thumbnailUrl: entry.thumbnailUrl || "",
+          videoUrl: "",
+          placeId: entry.businessId,
+          placeName: entry.businessName,
+          businessName: entry.businessName,
+          placeCity: entry.city || undefined,
+          placeCountry: entry.country || undefined,
+          venueMode: entry.venueMode,
+          rating: entry.rating || 5,
+          createdAt: entry.createdAt,
+          createdAtMs: entry.createdAtMs,
+          recordedAt: entry.createdAt,
+          integrityStatus: entry.integrityStatus,
+          integrity_status: entry.integrityStatus,
+          integrityRiskScore: entry.integrityRiskScore,
+          integrity_risk_score: entry.integrityRiskScore,
+          author,
+          authorName: author.name,
+          userId: author.userId || author.id,
+        } as VideoReview);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => getReviewTime(b) - getReviewTime(a));
+  })();
 
   // Check if any video by this author contains a genuine Google / high-res avatar
   const videoWithAuthenticAvatar = authorVideos.find((v) => {
@@ -1328,21 +1366,8 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
             </div>
           )}
 
-          {/* Top Right Action Group - Settings menu for Owner & Visitor Actions for Guests */}
+          {/* Top Right Action Group - Settings menu (Share lives cleanly in the persistent profile action bar) */}
           <div className="absolute top-[calc(0.75rem+env(safe-area-inset-top,0px))] right-3 flex items-center gap-2 z-30">
-            <button
-              id="btn-creator-share-top"
-              onClick={() => {
-                triggerHaptic("light");
-                handleShare();
-              }}
-              className="w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-xl shadow-xl flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer border border-white/15"
-              title={t("profile.shareProfile", "Share Profile")}
-              aria-label={t("profile.shareProfile", "Share Profile")}
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
-
             <div className="relative" ref={settingsMenuRef}>
               <button
                 id="btn-creator-profile-settings"
@@ -1639,13 +1664,14 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
           </div>
         </div>
 
-        {/* Reviewer Footprint Strip (Home Base, Live Photos, Cities/Countries, Passkey Badge, Conditional Notice) */}
+        {/* Reviewer Footprint Strip (Live Photos, Cities/Countries, Passkey Badge, Conditional Notice — location not duplicated) */}
         {!isBusinessProfile && (
           <div className="px-5 pt-2 pb-1 bg-[#050506] shrink-0">
             <ReviewerFootprintStrip
               homeCity={integrityTimeline?.homeCity || liveUserProfile?.city || author?.city || null}
               homeCountry={integrityTimeline?.homeCountry || liveUserProfile?.country || author?.country || null}
-              totalReviews={Math.max(authorVideos.length, integrityTimeline?.totalReviews || 0)}
+              hideHomeBase={Boolean(displayLocation)}
+              totalReviews={authorVideos.length}
               uniqueCitiesCount={integrityTimeline?.uniqueCitiesCount || 0}
               uniqueCountriesCount={integrityTimeline?.uniqueCountriesCount || 0}
               passkeyVerified={Boolean(
@@ -1658,6 +1684,67 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
             />
           </div>
         )}
+
+        {/* Persistent Profile Action Bar (Save, Share, Chat) — stays visible across Photos, Timeline, and About tabs */}
+        <div className="px-5 pt-2.5 pb-1 bg-[#050506] shrink-0">
+          <div className="flex items-center justify-around gap-1.5 py-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x no-scrollbar whitespace-nowrap">
+            <button
+              id="btn-save-creator"
+              onClick={handleToggleSaveCreator}
+              className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
+              title={isSaved ? t("profile.savedReviewer", "Saved Reviewer") : t("profile.saveReviewer", "Save Reviewer")}
+            >
+              <div
+                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors border ${
+                  isSaved
+                    ? "bg-[#E8C78A]/15 border-[#E8C78A]/45 text-[#E8C78A]"
+                    : "bg-white/[0.05] text-zinc-100 border-white/[0.09] group-hover:bg-white/[0.11] group-hover:border-white/[0.18]"
+                }`}
+              >
+                {isSaved ? (
+                  <BookmarkCheck className="w-[16px] h-[16px] fill-current" />
+                ) : (
+                  <Bookmark className="w-[16px] h-[16px] stroke-[1.9]" />
+                )}
+              </div>
+              <span className="font-medium text-[11px]">
+                {isSaved ? t("profile.saved", "Saved") : t("profile.save", "Save")}
+              </span>
+            </button>
+
+            <button
+              id="btn-share-creator-action"
+              onClick={() => {
+                triggerHaptic("light");
+                handleShare();
+              }}
+              className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
+              title={t("profile.shareProfile", "Share Profile")}
+            >
+              <div className="w-9 h-9 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
+                <Share2 className="w-[16px] h-[16px] stroke-[1.9]" />
+              </div>
+              <span className="font-medium text-[11px]">{t("common.share", "Share")}</span>
+            </button>
+
+            {!isOwner && onStartChat && (
+              <button
+                id="btn-chat-creator-action"
+                onClick={() => {
+                  triggerHaptic("light");
+                  onStartChat(author.userId || author.id || author.name, displayName, effectiveAvatar);
+                }}
+                className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
+                title={t("common.chat", "Chat")}
+              >
+                <div className="w-9 h-9 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
+                  <MessageSquare className="w-[16px] h-[16px] stroke-[1.9]" />
+                </div>
+                <span className="font-medium text-[11px]">{t("common.chat", "Chat")}</span>
+              </button>
+            )}
+          </div>
+        </div>
 
         {/* Clean 3-Tab Segmented Control: Photos | Timeline | About */}
         <div className="px-5 py-2.5 bg-[#050506] shrink-0">
@@ -1712,68 +1799,9 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
           className="flex-1 min-h-0 min-w-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-none touch-pan-y bg-[#050506] focus:outline-none scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent" 
           style={{ paddingBottom: 'calc(2.25rem + env(safe-area-inset-bottom, 0px))' }}
         >
-          {/* Tab 1 (DEFAULT): PHOTO REVIEWS + QUICK ACTIONS */}
+          {/* Tab 1 (DEFAULT): PHOTO REVIEWS */}
           {activeTab === "reviews" && (
             <div className="px-4 py-2 space-y-4 animate-in fade-in duration-200">
-              {/* Contextual Quick-Action Strip */}
-              <div className="flex items-center justify-around gap-1.5 py-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x no-scrollbar whitespace-nowrap">
-                <button
-                  id="btn-save-creator"
-                  onClick={handleToggleSaveCreator}
-                  className="flex flex-col items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
-                  title={isSaved ? t("profile.savedReviewer", "Saved Reviewer") : t("profile.saveReviewer", "Save Reviewer")}
-                >
-                  <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors border ${
-                      isSaved
-                        ? "bg-[#E8C78A]/15 border-[#E8C78A]/45 text-[#E8C78A]"
-                        : "bg-white/[0.05] text-zinc-100 border-white/[0.09] group-hover:bg-white/[0.11] group-hover:border-white/[0.18]"
-                    }`}
-                  >
-                    {isSaved ? (
-                      <BookmarkCheck className="w-[17px] h-[17px] fill-current" />
-                    ) : (
-                      <Bookmark className="w-[17px] h-[17px] stroke-[1.9]" />
-                    )}
-                  </div>
-                  <span className="font-medium text-[11px]">
-                    {isSaved ? t("profile.saved", "Saved") : t("profile.save", "Save")}
-                  </span>
-                </button>
-
-                <button
-                  id="btn-share-creator-action"
-                  onClick={() => {
-                    triggerHaptic("light");
-                    handleShare();
-                  }}
-                  className="flex flex-col items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
-                  title={t("profile.shareProfile", "Share Profile")}
-                >
-                  <div className="w-10 h-10 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
-                    <Share2 className="w-[17px] h-[17px] stroke-[1.9]" />
-                  </div>
-                  <span className="font-medium text-[11px]">{t("common.share", "Share")}</span>
-                </button>
-
-                {!isOwner && onStartChat && (
-                  <button
-                    id="btn-chat-creator-action"
-                    onClick={() => {
-                      triggerHaptic("light");
-                      onStartChat(author.userId || author.id || author.name, displayName, effectiveAvatar);
-                    }}
-                    className="flex flex-col items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
-                    title={t("common.chat", "Message")}
-                  >
-                    <div className="w-10 h-10 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
-                      <MessageSquare className="w-[17px] h-[17px] stroke-[1.9]" />
-                    </div>
-                    <span className="font-medium text-[11px]">{t("common.chat", "Message")}</span>
-                  </button>
-                )}
-              </div>
-
               {authorVideos.length === 0 ? (
                 <div className="bg-white/[0.025] rounded-2xl p-8 text-center border border-white/[0.08] text-zinc-400 text-xs leading-relaxed">
                   {t("profile.memberCommentsActivity", "Active community member · Participates via comments & likes on business pages.")}
@@ -1998,6 +2026,70 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                   </div>
                 </button>
               </div>
+
+              {/* Public Integrity & Audit Transparency Card (Handle History + Co-Reviewer Cluster + Always-Public Record) */}
+              {!isBusinessProfile && (
+                <div className="rounded-2xl bg-white/[0.03] border border-white/[0.08] divide-y divide-white/[0.06] overflow-hidden">
+                  <div className="px-4 py-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-zinc-400">
+                        Handle History
+                      </span>
+                      <span className="text-[10.5px] text-zinc-500">Public audit log</span>
+                    </div>
+                    <p className="text-[12px] text-zinc-200 leading-snug">
+                      {(() => {
+                        const hist = integrityTimeline?.handleHistory || [];
+                        if (hist.length === 0) {
+                          return "Original handle · Never renamed";
+                        }
+                        const orig = integrityTimeline?.originalHandle || hist[0].previousHandle;
+                        const lastDate = new Date(hist[hist.length - 1].changedAt);
+                        const dateLabel = isNaN(lastDate.getTime())
+                          ? ""
+                          : lastDate.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+                        if (hist.length === 1) {
+                          return `Originally ${orig} · Renamed once${dateLabel ? ` on ${dateLabel}` : ""}`;
+                        }
+                        return `Originally ${orig} · Renamed ${hist.length} times${dateLabel ? ` (last ${dateLabel})` : ""}`;
+                      })()}
+                    </p>
+                  </div>
+
+                  <div className="px-4 py-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-medium text-zinc-400">
+                        Co-Reviewer Cluster
+                      </span>
+                      {integrityTimeline?.clusterStatus?.detected ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          <Users className="w-3 h-3 shrink-0" />
+                          <span>Shared Reviewer Cluster</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-400">
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Clean</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11.5px] text-zinc-400 leading-snug">
+                      {integrityTimeline?.clusterStatus?.detected
+                        ? `Coordinated Activity Detected — ${integrityTimeline.clusterStatus.summaryText}`
+                        : "No coordinated cluster detected across shared business reviews."}
+                    </p>
+                  </div>
+
+                  <div className="px-4 py-3 flex items-center justify-between gap-3">
+                    <span className="text-[12px] font-medium text-zinc-400">
+                      Review History Visibility
+                    </span>
+                    <span className="text-[11.5px] font-medium text-zinc-300">
+                      Permanently public &amp; unlocked
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

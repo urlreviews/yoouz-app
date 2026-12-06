@@ -58,16 +58,22 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
     summary?.flaggedSoftCount || 0
   );
   const totalFlagged = effectiveExcluded + effectiveFlaggedSoft;
-  const hasNotice = Boolean(summary?.activeAlertType || totalFlagged > 0);
+  const cluster = summary?.clusterStatus;
+  const hasNotice = Boolean(
+    summary?.activeAlertType ||
+      summary?.hasSixtyMinuteSpike ||
+      cluster?.detected ||
+      totalFlagged > 0
+  );
 
   // Zero-clutter rule: clean businesses display nothing extra
   if (!hasNotice) return null;
 
   const alertHeadline =
-    summary?.activeAlertType === "velocity_burst"
-      ? "Unusual Activity Spike"
-      : summary?.activeAlertType === "reviewer_ring_overlap"
-      ? "Overlapping Activity Notice"
+    summary?.hasSixtyMinuteSpike || summary?.activeAlertType === "velocity_burst"
+      ? "Unusual Review Spike"
+      : cluster?.detected || summary?.activeAlertType === "reviewer_ring_overlap"
+      ? "Coordinated Activity Detected · Shared Reviewer Cluster"
       : "Activity Pattern Notice";
 
   const series = summary?.activitySeries || [];
@@ -87,7 +93,13 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
                 {alertHeadline}
               </div>
               <div className="text-[11px] text-zinc-400">
-                {effectiveExcluded > 0
+                {cluster?.detected
+                  ? `${cluster.overlappingAccountCount} accounts shared across ${cluster.sharedBusinessCount} businesses · ${
+                      effectiveExcluded > 0
+                        ? `${effectiveExcluded} excluded from star score`
+                        : "All live photos remain visible"
+                    }`
+                  : effectiveExcluded > 0
                   ? `${effectiveExcluded} ${effectiveExcluded === 1 ? "photo" : "photos"} excluded from star score · All live photos remain visible`
                   : `${totalFlagged} ${totalFlagged === 1 ? "photo has" : "photos have"} an inspectable pattern notice`}
               </div>

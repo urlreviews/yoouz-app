@@ -89,7 +89,7 @@ export function isFirstLastHumanName(raw?: string): boolean {
 
 /**
  * Formats a user's display name consistently. Preserves intentional display names and usernames
- * (e.g. "Sofia Rossi", "Marcus", "Jack T", "@handle", "U/XXXXXX"), while converting empty,
+ * (e.g. "Elena Conti", "Marcus", "Jack T", "@handle", "U/XXXXXX"), while converting empty,
  * email-based, generic, or legacy deleted identities into deterministic U/XXXXXX handles.
  */
 export function formatAnonymousUserDisplayName(

@@ -1,8 +1,11 @@
+import crypto from "crypto";
 import type { Client } from "@libsql/client";
 import type {
   BusinessActivityPoint,
   BusinessIntegritySummary,
+  CoReviewerClusterStatus,
   EntityType,
+  HandleHistoryRecord,
   ImpossibleTravelProof,
   IntegrityAppeal,
   IntegrityFlagType,
@@ -17,6 +20,7 @@ import type {
   UserTimelineLocationCount,
   VelocityBurstBucket,
   VelocityBurstProof,
+  VenueMode,
 } from "../types/integrity";
 
 export interface ReviewWriteInput {
@@ -29,6 +33,7 @@ export interface ReviewWriteInput {
   createdAt?: string;
   createdAtMs?: number;
   entityType?: EntityType | string | null;
+  venueMode?: VenueMode | string | null;
   category?: string | null;
   latitude?: number | null;
   longitude?: number | null;
@@ -71,6 +76,67 @@ const NON_PHYSICAL_CATEGORIES = new Set([
   "electronics",
   "gadgets",
 ]);
+
+/**
+ * Multi-region / global retail & tech brand domains whose `places` table row often carries
+ * corporate headquarters coordinates (e.g., Nike -> Beaverton, OR; Apple -> Cupertino, CA).
+ * Customer reviews of these brands MUST NEVER inherit corporate HQ city/coordinates unless
+ * the review itself carries explicit branch/store coordinates.
+ */
+const GLOBAL_CHAIN_OR_BRAND_DOMAINS = new Set([
+  "nike.com",
+  "adidas.com",
+  "zara.com",
+  "sephora.com",
+  "apple.com",
+  "amazon.com",
+  "uniqlo.com",
+  "hm.com",
+  "target.com",
+  "walmart.com",
+  "ebay.com",
+  "etsy.com",
+  "shein.com",
+  "sony.com",
+  "samsung.com",
+  "ikea.com",
+  "lululemon.com",
+  "starbucks.com",
+  "dunkindonuts.com",
+  "mcdonalds.com",
+  "booking.com",
+  "airbnb.com",
+  "uber.com",
+  "spotify.com",
+  "netflix.com",
+  "louisvuitton.com",
+  "gucci.com",
+  "dior.com",
+  "hilton.com",
+  "marriott.com",
+  "fourseasons.com",
+]);
+
+const IN_STORE_KEYWORDS_RE =
+  /\b(in[\s-]?store|mall\s+branch|branch|boutique|flagship|showroom|lobby|dining\s+room|patio|table|barista|cashier|fitting\s+room|tester\s+shelves|waiter|concierge|check[\s-]?in|walked\s+in|stopped\s+by|counter)\b/i;
+
+const ONLINE_ORDER_KEYWORDS_RE =
+  /\b(online\s+order|ordered\s+online|straight\s+out\s+of\s+the\s+box|delivered|delivery|shipping|unboxed|unboxing|arrived\s+in|website|app\s+order|checkout|e-?commerce|parcel|package)\b/i;
+
+function normalizeDomainKey(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split("/")[0];
+}
+
+export function isGlobalBrandDomain(placeId?: string | null, brandDomain?: string | null): boolean {
+  const d1 = normalizeDomainKey(placeId);
+  const d2 = normalizeDomainKey(brandDomain);
+  return GLOBAL_CHAIN_OR_BRAND_DOMAINS.has(d1) || GLOBAL_CHAIN_OR_BRAND_DOMAINS.has(d2);
+}
 
 /**
  * Computes great-circle distance between two lat/lng coordinates in kilometers.
@@ -149,7 +215,7 @@ export function classifyEntityType(input: {
 
 /**
  * Strictly ensures personal emails are NEVER exposed in any public integrity proof,
- * overlapping reviewer list, or activity timeline.
+ * overlapping reviewer list, handle history, or activity timeline.
  */
 export function sanitizePublicHandle(
   rawName?: string | null,
@@ -159,13 +225,15 @@ export function sanitizePublicHandle(
   if (cleanName && !cleanName.includes("@")) {
     return cleanName.slice(0, 48);
   }
+  if (cleanName && cleanName.startsWith("@") && !cleanName.slice(1).includes("@")) {
+    return cleanName.slice(0, 48);
+  }
 
   const rawId = String(rawUserId || "").trim();
   if (rawId && /^U\/[A-Z0-9]{4,12}$/i.test(rawId)) {
     return rawId.toUpperCase();
   }
 
-  // Deterministic anonymous handle fallback (never exposes raw email)
   const seed = rawId || cleanName || "yoouz";
   let hash = 2166136261;
   for (let i = 0; i < seed.length; i++) {
@@ -181,8 +249,13 @@ export function parseTimestampMs(rawIso?: string | null, rawMs?: number | null):
     return rawMs;
   }
   if (rawIso) {
-    const parsed = Date.parse(String(rawIso));
+    const normalized = String(rawIso).includes("T")
+      ? String(rawIso)
+      : String(rawIso).replace(" ", "T") + "Z";
+    const parsed = Date.parse(normalized);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    const rawParsed = Date.parse(String(rawIso));
+    if (Number.isFinite(rawParsed) && rawParsed > 0) return rawParsed;
   }
   return Date.now();
 }
@@ -192,11 +265,18 @@ export function formatDurationShort(minutes: number): string {
   if (rounded < 60) return `${rounded}m`;
   const hrs = Math.floor(rounded / 60);
   const mins = rounded % 60;
+  if (hrs >= 48) {
+    const days = Math.floor(hrs / 24);
+    const remHrs = hrs % 24;
+    return remHrs > 0 ? `${days}d ${remHrs}h` : `${days}d`;
+  }
   return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
 }
 
 function safeParseJson<T>(raw: unknown): T | null {
-  if (!raw || typeof raw !== "string") return null;
+  if (!raw) return null;
+  if (typeof raw === "object") return raw as T;
+  if (typeof raw !== "string") return null;
   try {
     return JSON.parse(raw) as T;
   } catch {
@@ -213,6 +293,7 @@ interface PlaceMetaRow {
   city: string | null;
   country: string | null;
   category: string | null;
+  brandDomain: string | null;
 }
 
 async function fetchPlaceMetaMap(
@@ -244,12 +325,13 @@ async function fetchPlaceMetaMap(
         : typeof parsedData?.lng === "number"
         ? parsedData.lng
         : null;
+    const brandDomain = row.brandDomain || parsedData?.brandDomain || null;
     const entityType = classifyEntityType({
       entityType: row.entity_type || parsedData?.entityType || parsedData?.entity_type,
       category: row.category || parsedData?.categoryType || parsedData?.category,
       latitude: lat,
       longitude: lng,
-      brandDomain: row.brandDomain || parsedData?.brandDomain,
+      brandDomain,
     });
     map.set(String(row.id), {
       id: String(row.id),
@@ -260,63 +342,143 @@ async function fetchPlaceMetaMap(
       city: row.city || parsedData?.city || null,
       country: row.country || parsedData?.country || null,
       category: row.category || parsedData?.category || null,
+      brandDomain,
     });
   }
   return map;
 }
 
+/**
+ * Resolves physical vs. online venue mode and true location for a review.
+ * CRITICAL: Never inherits a global brand's corporate HQ (e.g., Beaverton, OR for Nike)
+ * onto a customer's review, and never mislabels an explicit in-store visit as `online`.
+ */
 function extractReviewCoordsAndMeta(
   row: any,
-  placeMap: Map<string, PlaceMetaRow>
+  placeMap: Map<string, PlaceMetaRow>,
+  reviewerFallbackHome?: { city?: string | null; country?: string | null } | null
 ): {
   entityType: EntityType;
+  venueMode: VenueMode;
   latitude: number | null;
   longitude: number | null;
   city: string | null;
   country: string | null;
   businessName: string;
 } {
-  const parsed = safeParseJson<any>(row.data);
-  const placeMeta = placeMap.get(String(row.placeId || ""));
+  const parsed = safeParseJson<any>(row.data) || (typeof row === "object" ? row : {});
+  const placeId = String(row.placeId || parsed?.placeId || "");
+  const placeMeta = placeMap.get(placeId);
+  const brandDomain = parsed?.brandDomain || placeMeta?.brandDomain || null;
+  const globalChain = isGlobalBrandDomain(placeId, brandDomain);
 
-  const lat =
-    placeMeta?.latitude ??
-    (typeof parsed?.placeLatitude === "number"
+  // Explicit review-level coordinates & city (captured at the actual venue, NOT brand HQ)
+  const reviewLat =
+    typeof parsed?.placeLatitude === "number"
       ? parsed.placeLatitude
       : typeof parsed?.lat === "number"
       ? parsed.lat
-      : null);
-  const lng =
-    placeMeta?.longitude ??
-    (typeof parsed?.placeLongitude === "number"
+      : null;
+  const reviewLng =
+    typeof parsed?.placeLongitude === "number"
       ? parsed.placeLongitude
       : typeof parsed?.lng === "number"
       ? parsed.lng
-      : null);
+      : null;
+  const reviewCity = String(parsed?.placeCity || "").trim() || null;
+  const reviewCountry = String(parsed?.placeCountry || "").trim() || null;
 
-  const entityType = classifyEntityType({
-    entityType:
-      parsed?.entityType ||
-      parsed?.entity_type ||
-      placeMeta?.entityType,
+  const captionText = `${parsed?.caption || ""} ${parsed?.description || ""} ${parsed?.dishOrItem || ""}`;
+  const explicitVenueModeRaw = String(
+    row.venue_mode || parsed?.venueMode || parsed?.venue_mode || ""
+  )
+    .trim()
+    .toLowerCase();
+
+  let entityType = classifyEntityType({
+    entityType: parsed?.entityType || parsed?.entity_type || placeMeta?.entityType,
     category: parsed?.placeCategory || parsed?.categoryType || placeMeta?.category,
-    latitude: lat,
-    longitude: lng,
-    brandDomain: parsed?.brandDomain,
+    latitude: globalChain ? reviewLat : reviewLat ?? placeMeta?.latitude ?? null,
+    longitude: globalChain ? reviewLng : reviewLng ?? placeMeta?.longitude ?? null,
+    brandDomain,
   });
 
+  // Determine `venueMode` ('physical' | 'online') accurately
+  let venueMode: VenueMode;
+  if (explicitVenueModeRaw === "online") {
+    venueMode = "online";
+  } else if (explicitVenueModeRaw === "physical") {
+    venueMode = "physical";
+  } else if (entityType === "website" || entityType === "product" || entityType === "global_brand") {
+    venueMode = IN_STORE_KEYWORDS_RE.test(captionText) ? "physical" : "online";
+  } else if (globalChain) {
+    if (IN_STORE_KEYWORDS_RE.test(captionText) || Boolean(reviewCity) || hasValidCoordinates(reviewLat, reviewLng)) {
+      venueMode = "physical";
+    } else if (ONLINE_ORDER_KEYWORDS_RE.test(captionText)) {
+      venueMode = "online";
+    } else {
+      venueMode = "online";
+    }
+  } else {
+    venueMode = ONLINE_ORDER_KEYWORDS_RE.test(captionText) && !hasValidCoordinates(reviewLat ?? placeMeta?.latitude, reviewLng ?? placeMeta?.longitude)
+      ? "online"
+      : "physical";
+  }
+
+  if (venueMode === "online") {
+    if (entityType === "physical_place") {
+      entityType = globalChain ? "global_brand" : "website";
+    }
+    return {
+      entityType,
+      venueMode: "online",
+      latitude: null,
+      longitude: null,
+      city: null,
+      country: null,
+      businessName: String(row.placeName || placeMeta?.name || parsed?.placeName || "Business"),
+    };
+  }
+
+  // Physical review: NEVER inherit corporate HQ coordinates or HQ city (e.g. Beaverton, OR) from global brand rows!
+  const lat = globalChain
+    ? hasValidCoordinates(reviewLat, reviewLng)
+      ? reviewLat
+      : null
+    : hasValidCoordinates(reviewLat, reviewLng)
+    ? reviewLat
+    : placeMeta?.latitude ?? null;
+
+  const lng = globalChain
+    ? hasValidCoordinates(reviewLat, reviewLng)
+      ? reviewLng
+      : null
+    : hasValidCoordinates(reviewLat, reviewLng)
+    ? reviewLng
+    : placeMeta?.longitude ?? null;
+
+  const city = globalChain
+    ? reviewCity || reviewerFallbackHome?.city || null
+    : reviewCity || placeMeta?.city || null;
+
+  const country = globalChain
+    ? reviewCountry || reviewerFallbackHome?.country || null
+    : reviewCountry || placeMeta?.country || null;
+
   return {
-    entityType,
+    entityType: "physical_place",
+    venueMode: "physical",
     latitude: lat,
     longitude: lng,
-    city: placeMeta?.city || parsed?.placeCity || null,
-    country: placeMeta?.country || parsed?.placeCountry || null,
+    city,
+    country,
     businessName: String(row.placeName || placeMeta?.name || parsed?.placeName || "Business"),
   };
 }
 
 /**
  * Pure Rule A evaluator: evaluates distance/time gap between two physical-place reviews.
+ * Triggered ONLY when both reviews are physical and carry valid coordinates.
  */
 export function evaluateImpossibleTravelPair(params: {
   previousReviewId: string;
@@ -354,10 +516,13 @@ export function evaluateImpossibleTravelPair(params: {
     params.currentLat,
     params.currentLng
   );
+  if (distanceKm < 1) return null;
+
   const distanceMiles = distanceKm * KM_TO_MILES;
   const impliedSpeedKmh = distanceKm / (elapsedMinutes / 60);
 
   const isExclude =
+    (distanceKm > 800 && elapsedMinutes < 120) ||
     (distanceKm > 300 && elapsedMinutes < 120) ||
     (distanceKm > 1000 && elapsedMinutes < 360) ||
     (distanceKm > 100 && impliedSpeedKmh > 900);
@@ -404,6 +569,67 @@ export function evaluateImpossibleTravelPair(params: {
     severity: isExclude ? "exclude" : "warning",
     proof,
   };
+}
+
+/**
+ * Records a public handle change into BunnyDB `handle_history` whenever a user renames their handle.
+ * Never logs email addresses.
+ */
+export async function recordHandleChange(
+  db: Client,
+  userId: string,
+  previousHandle: string,
+  newHandle: string
+): Promise<HandleHistoryRecord | null> {
+  const cleanUid = String(userId || "").trim();
+  const prevClean = sanitizePublicHandle(previousHandle, cleanUid);
+  const nextClean = sanitizePublicHandle(newHandle, cleanUid);
+
+  if (!cleanUid || !prevClean || !nextClean) return null;
+  if (prevClean.replace(/^@+/, "").toLowerCase() === nextClean.replace(/^@+/, "").toLowerCase()) {
+    return null;
+  }
+
+  const id = `hh_${crypto.randomBytes(8).toString("hex")}`;
+  const nowIso = new Date().toISOString();
+  await db.execute({
+    sql: `INSERT INTO handle_history (id, user_id, previous_handle, new_handle, changed_at)
+          VALUES (?, ?, ?, ?, ?)`,
+    args: [id, cleanUid, prevClean, nextClean, nowIso],
+  });
+
+  return {
+    id,
+    userId: cleanUid,
+    previousHandle: prevClean,
+    newHandle: nextClean,
+    changedAt: nowIso,
+  };
+}
+
+export async function getHandleHistoryForUser(
+  db: Client,
+  userId: string
+): Promise<HandleHistoryRecord[]> {
+  if (!userId) return [];
+  try {
+    const rs = await db.execute({
+      sql: `SELECT id, user_id, previous_handle, new_handle, changed_at
+            FROM handle_history
+            WHERE user_id = ?
+            ORDER BY changed_at ASC`,
+      args: [userId],
+    });
+    return (rs.rows as any[]).map((r) => ({
+      id: String(r.id),
+      userId: String(r.user_id),
+      previousHandle: sanitizePublicHandle(r.previous_handle, r.user_id),
+      newHandle: sanitizePublicHandle(r.new_handle, r.user_id),
+      changedAt: String(r.changed_at || ""),
+    }));
+  } catch {
+    return [];
+  }
 }
 
 async function upsertIntegrityFlag(
@@ -484,7 +710,6 @@ async function recalculateReviewIntegrityStatus(
     ? "flagged_soft"
     : "standard";
 
-  // Also sync status inside JSON `data` blob so existing readers see it seamlessly
   const revRow = await db.execute({
     sql: `SELECT data FROM videoReviews WHERE id = ?`,
     args: [reviewId],
@@ -514,6 +739,166 @@ async function recalculateReviewIntegrityStatus(
   }
 
   return { reviewId, integrityStatus, integrityRiskScore: riskScore };
+}
+
+/**
+ * Checks BunnyDB for synchronized Co-Reviewer Overlap Clusters ("Same People, Same Businesses, Same Time"):
+ * - Condition 1 (Synchronized 72h Cluster): >= 3 distinct accounts reviewed >= 2 of the same businesses within 72 hours.
+ * - Condition 2 (Multi-Business Overlap): >= 3 distinct accounts reviewed >= 3 of the same physical businesses within 90 days.
+ */
+export async function detectCoReviewerClusterForUser(
+  db: Client,
+  userId: string
+): Promise<CoReviewerClusterStatus> {
+  const cleanResult: CoReviewerClusterStatus = {
+    detected: false,
+    overlappingAccountCount: 0,
+    sharedBusinessCount: 0,
+    windowHours: 72,
+    sharedBusinesses: [],
+    overlappingReviewers: [],
+    summaryText: "No coordinated cluster detected",
+  };
+  if (!userId) return cleanResult;
+
+  try {
+    // 1. Check cached reviewer_ring_overlap flags first for instant O(1) read
+    const cachedRs = await db.execute({
+      sql: `SELECT proof_json FROM review_integrity_flags
+            WHERE user_id = ? AND flag_type = 'reviewer_ring_overlap'
+            ORDER BY created_at DESC LIMIT 1`,
+      args: [userId],
+    });
+    if (cachedRs.rows.length > 0) {
+      const proof = safeParseJson<ReviewerRingProof>((cachedRs.rows[0] as any).proof_json);
+      if (proof && proof.overlappingReviewerCount >= 3) {
+        return {
+          detected: true,
+          overlappingAccountCount: proof.overlappingReviewerCount,
+          sharedBusinessCount: proof.sharedBusinessCount,
+          windowHours: proof.windowDays <= 3 ? 72 : proof.windowDays * 24,
+          sharedBusinesses: proof.sharedBusinesses,
+          overlappingReviewers: proof.overlappingReviewers,
+          summaryText: proof.summaryText,
+        };
+      }
+    }
+
+    // 2. Live BunnyDB 72h / 90d synchronized overlap query
+    const userRevsRs = await db.execute({
+      sql: `SELECT placeId, placeName, createdAt, created_at_ms
+            FROM videoReviews WHERE userId = ? LIMIT 80`,
+      args: [userId],
+    });
+    if (userRevsRs.rows.length < 2) return cleanResult;
+
+    const userPlaceIds = Array.from(
+      new Set((userRevsRs.rows as any[]).map((r) => String(r.placeId || "")).filter(Boolean))
+    );
+    if (userPlaceIds.length < 2) return cleanResult;
+
+    const placeholders = userPlaceIds.map(() => "?").join(",");
+    const peerRs = await db.execute({
+      sql: `SELECT id, userId, authorName, placeId, placeName, createdAt, created_at_ms
+            FROM videoReviews WHERE placeId IN (${placeholders})`,
+      args: userPlaceIds,
+    });
+
+    const userBizTime = new Map<string, number>();
+    for (const r of userRevsRs.rows as any[]) {
+      const pid = String(r.placeId || "");
+      const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
+      if (pid) userBizTime.set(pid, ms);
+    }
+
+    const window72hMs = 72 * 60 * 60 * 1000;
+    const peerSyncBizMap = new Map<string, Set<string>>();
+    const peerAnyBizMap = new Map<string, Set<string>>();
+    const peerHandleMap = new Map<string, string>();
+    const bizNameMap = new Map<string, string>();
+
+    for (const r of peerRs.rows as any[]) {
+      const uid = String(r.userId || "").trim();
+      const pid = String(r.placeId || "").trim();
+      if (!uid || !pid) continue;
+      bizNameMap.set(pid, String(r.placeName || pid));
+      if (!peerHandleMap.has(uid)) peerHandleMap.set(uid, sanitizePublicHandle(r.authorName, uid));
+
+      if (!peerAnyBizMap.has(uid)) peerAnyBizMap.set(uid, new Set());
+      peerAnyBizMap.get(uid)!.add(pid);
+
+      const uMs = userBizTime.get(pid);
+      const pMs = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
+      if (uMs && Math.abs(pMs - uMs) <= window72hMs) {
+        if (!peerSyncBizMap.has(uid)) peerSyncBizMap.set(uid, new Set());
+        peerSyncBizMap.get(uid)!.add(pid);
+      }
+    }
+
+    // Condition 1: >= 3 accounts (including target) share >= 2 businesses within 72 hours
+    const syncMembers = Array.from(peerSyncBizMap.entries()).filter(([, set]) => set.size >= 2);
+    if (syncMembers.length >= 3) {
+      const sharedBizCounts = new Map<string, number>();
+      for (const [, bizSet] of syncMembers) {
+        for (const pid of bizSet) {
+          sharedBizCounts.set(pid, (sharedBizCounts.get(pid) || 0) + 1);
+        }
+      }
+      const qualifiedBiz = Array.from(sharedBizCounts.entries()).filter(([, c]) => c >= 3);
+      if (qualifiedBiz.length >= 2) {
+        return {
+          detected: true,
+          overlappingAccountCount: syncMembers.length,
+          sharedBusinessCount: qualifiedBiz.length,
+          windowHours: 72,
+          sharedBusinesses: qualifiedBiz.map(([pid, count]) => ({
+            businessId: pid,
+            businessName: bizNameMap.get(pid) || pid,
+            sharedReviewerCount: count,
+          })),
+          overlappingReviewers: syncMembers.map(([uid, bizSet]) => ({
+            userId: uid,
+            handle: peerHandleMap.get(uid) || sanitizePublicHandle(null, uid),
+            reviewCountInCluster: bizSet.size,
+          })),
+          summaryText: `${syncMembers.length} accounts reviewed ${qualifiedBiz.length} of the same businesses within a 72-hour window.`,
+        };
+      }
+    }
+
+    // Condition 2: >= 3 accounts share >= 3 businesses overall
+    const broadMembers = Array.from(peerAnyBizMap.entries()).filter(([, set]) => set.size >= 3);
+    if (broadMembers.length >= 3) {
+      const sharedBizCounts = new Map<string, number>();
+      for (const [, bizSet] of broadMembers) {
+        for (const pid of bizSet) {
+          sharedBizCounts.set(pid, (sharedBizCounts.get(pid) || 0) + 1);
+        }
+      }
+      const qualifiedBiz = Array.from(sharedBizCounts.entries()).filter(([, c]) => c >= 3);
+      if (qualifiedBiz.length >= 3) {
+        return {
+          detected: true,
+          overlappingAccountCount: broadMembers.length,
+          sharedBusinessCount: qualifiedBiz.length,
+          windowHours: 90 * 24,
+          sharedBusinesses: qualifiedBiz.map(([pid, count]) => ({
+            businessId: pid,
+            businessName: bizNameMap.get(pid) || pid,
+            sharedReviewerCount: count,
+          })),
+          overlappingReviewers: broadMembers.map(([uid, bizSet]) => ({
+            userId: uid,
+            handle: peerHandleMap.get(uid) || sanitizePublicHandle(null, uid),
+            reviewCountInCluster: bizSet.size,
+          })),
+          summaryText: `${broadMembers.length} accounts reviewed the exact same ${qualifiedBiz.length} businesses.`,
+        };
+      }
+    }
+  } catch {}
+
+  return cleanResult;
 }
 
 /**
@@ -573,7 +958,6 @@ export async function recomputeBusinessIntegritySummary(
     }
   }
 
-  // Prioritize velocity_burst / reviewer_ring_overlap for business-level alert notice
   if (burstSummary) activeAlertType = "velocity_burst";
   else if (overlapSummary) activeAlertType = "reviewer_ring_overlap";
 
@@ -616,15 +1000,35 @@ export async function recomputeBusinessIntegritySummary(
     totalReviewCount: countedCount + excludedCount,
     burstSummary,
     overlapSummary,
+    hasSixtyMinuteSpike: Boolean(burstSummary && burstSummary.burstWindowHours <= 1),
+    clusterStatus: overlapSummary
+      ? {
+          detected: true,
+          overlappingAccountCount: overlapSummary.overlappingReviewerCount,
+          sharedBusinessCount: overlapSummary.sharedBusinessCount,
+          windowHours: overlapSummary.windowDays <= 3 ? 72 : overlapSummary.windowDays * 24,
+          sharedBusinesses: overlapSummary.sharedBusinesses,
+          overlappingReviewers: overlapSummary.overlappingReviewers,
+          summaryText: overlapSummary.summaryText,
+        }
+      : {
+          detected: false,
+          overlappingAccountCount: 0,
+          sharedBusinessCount: 0,
+          windowHours: 72,
+          sharedBusinesses: [],
+          overlappingReviewers: [],
+          summaryText: "No coordinated cluster detected",
+        },
     updatedAt: nowIso,
   };
 }
 
 /**
  * Main write-time pattern detection entry point.
- * Runs Rules A (Impossible Travel), B (Reviewer Ring Overlap), and C (Velocity Burst),
- * applies retroactive batch updates where applicable, and returns updated review statuses
- * and business summaries for instant cache synchronization.
+ * Runs Rules A (Impossible Travel), B (Synchronized 72h & Multi-Business Co-Reviewer Overlap),
+ * and C (60-minute & 24h/72h Velocity Bursts), applies retroactive batch updates,
+ * and returns updated review statuses & isolated business summaries.
  */
 export async function evaluateReviewIntegrityOnWrite(
   db: Client,
@@ -635,31 +1039,54 @@ export async function evaluateReviewIntegrityOnWrite(
   const affectedBusinessIds = new Set<string>([input.businessId]);
   const createdFlags: ReviewIntegrityFlag[] = [];
 
-  // Ensure created_at_ms is populated on this review row for fast indexed window queries
-  try {
-    await db.execute({
-      sql: `UPDATE videoReviews SET created_at_ms = COALESCE(created_at_ms, ?) WHERE id = ?`,
-      args: [reviewCreatedMs, input.id],
-    });
-  } catch {}
-
   const placeMap = await fetchPlaceMetaMap(db, [input.businessId]);
   const targetPlace = placeMap.get(input.businessId);
-  const targetLat = input.latitude ?? targetPlace?.latitude ?? null;
-  const targetLng = input.longitude ?? targetPlace?.longitude ?? null;
-  const targetCity = input.city ?? targetPlace?.city ?? null;
-  const targetCountry = input.country ?? targetPlace?.country ?? null;
+  const globalChain = isGlobalBrandDomain(input.businessId, targetPlace?.brandDomain);
+
+  const targetLat = globalChain
+    ? hasValidCoordinates(input.latitude, input.longitude)
+      ? input.latitude!
+      : null
+    : input.latitude ?? targetPlace?.latitude ?? null;
+  const targetLng = globalChain
+    ? hasValidCoordinates(input.latitude, input.longitude)
+      ? input.longitude!
+      : null
+    : input.longitude ?? targetPlace?.longitude ?? null;
+  const targetCity = globalChain ? input.city ?? null : input.city ?? targetPlace?.city ?? null;
+  const targetCountry = globalChain
+    ? input.country ?? null
+    : input.country ?? targetPlace?.country ?? null;
+
   const targetEntityType = classifyEntityType({
     entityType: input.entityType ?? targetPlace?.entityType,
     category: input.category ?? targetPlace?.category,
     latitude: targetLat,
     longitude: targetLng,
+    brandDomain: targetPlace?.brandDomain,
   });
 
+  const resolvedVenueMode: VenueMode =
+    String(input.venueMode || "").toLowerCase() === "online"
+      ? "online"
+      : String(input.venueMode || "").toLowerCase() === "physical"
+      ? "physical"
+      : targetEntityType !== "physical_place" || (globalChain && !hasValidCoordinates(targetLat, targetLng) && !targetCity)
+      ? "online"
+      : "physical";
+
+  try {
+    await db.execute({
+      sql: `UPDATE videoReviews SET created_at_ms = COALESCE(created_at_ms, ?), venue_mode = ? WHERE id = ?`,
+      args: [reviewCreatedMs, resolvedVenueMode, input.id],
+    });
+  } catch {}
+
   // =========================================================================
-  // RULE A: Impossible Travel (strictly physical_place with valid coordinates)
+  // RULE A: Impossible Travel (strictly physical reviews with valid coordinates)
   // =========================================================================
   if (
+    resolvedVenueMode === "physical" &&
     targetEntityType === "physical_place" &&
     hasValidCoordinates(targetLat, targetLng) &&
     input.userId
@@ -669,7 +1096,7 @@ export async function evaluateReviewIntegrityOnWrite(
     const maxMs = reviewCreatedMs + windowMs;
 
     const userReviewsRs = await db.execute({
-      sql: `SELECT id, placeId, placeName, createdAt, created_at_ms, data
+      sql: `SELECT id, placeId, placeName, createdAt, created_at_ms, venue_mode, data
             FROM videoReviews
             WHERE userId = ? AND id != ?
             ORDER BY COALESCE(created_at_ms, 0) DESC, createdAt DESC
@@ -689,7 +1116,7 @@ export async function evaluateReviewIntegrityOnWrite(
       if (peerMs < minMs || peerMs > maxMs) continue;
 
       const peerMeta = extractReviewCoordsAndMeta(peer, peerPlaceMap);
-      if (peerMeta.entityType !== "physical_place") continue;
+      if (peerMeta.venueMode !== "physical" || peerMeta.entityType !== "physical_place") continue;
       if (!hasValidCoordinates(peerMeta.latitude, peerMeta.longitude)) continue;
 
       const isPeerEarlier = peerMs <= reviewCreatedMs;
@@ -738,13 +1165,16 @@ export async function evaluateReviewIntegrityOnWrite(
   }
 
   // =========================================================================
-  // RULE B: Overlapping Reviewer Rings (Co-review Cluster + Retroactive Batch)
+  // RULE B: Co-Reviewer Overlap Cluster ("Same People, Same Businesses, Same Time")
+  // Triggered when:
+  //   (1) >= 3 accounts review >= 2 of the same businesses within 72 hours, OR
+  //   (2) >= 3 accounts review >= 3 of the same physical businesses within 90 days
   // =========================================================================
-  if (targetEntityType === "physical_place" && input.businessId) {
-    const windowDays = 90;
-    const cutoffMs = reviewCreatedMs - windowDays * 24 * 60 * 60 * 1000;
+  if (input.businessId && !globalChain) {
+    const window90dMs = 90 * 24 * 60 * 60 * 1000;
+    const window72hMs = 72 * 60 * 60 * 1000;
+    const cutoff90d = reviewCreatedMs - window90dMs;
 
-    // 1. Find all distinct users who reviewed this business within the rolling 90-day window
     const bizReviewsRs = await db.execute({
       sql: `SELECT id, userId, authorName, placeId, placeName, createdAt, created_at_ms
             FROM videoReviews
@@ -753,24 +1183,24 @@ export async function evaluateReviewIntegrityOnWrite(
     });
 
     const businessReviewers = new Map<string, string>();
+    const businessReviewerTime = new Map<string, number>();
     for (const r of bizReviewsRs.rows as any[]) {
       const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
-      if (ms < cutoffMs) continue;
+      if (ms < cutoff90d) continue;
       const uid = String(r.userId || "").trim();
       if (!uid) continue;
       if (!businessReviewers.has(uid)) {
         businessReviewers.set(uid, sanitizePublicHandle(r.authorName, uid));
       }
+      businessReviewerTime.set(uid, ms);
     }
 
-    // Require at least 3 distinct reviewers on this business before checking co-review rings
     if (businessReviewers.size >= 3) {
       const reviewerIds = Array.from(businessReviewers.keys()).slice(0, 60);
       const userPlaceholders = reviewerIds.map(() => "?").join(",");
 
-      // 2. Fetch all businesses reviewed by those users in the 90-day window
       const clusterRs = await db.execute({
-        sql: `SELECT id, userId, authorName, placeId, placeName, createdAt, created_at_ms, data
+        sql: `SELECT id, userId, authorName, placeId, placeName, createdAt, created_at_ms, venue_mode, data
               FROM videoReviews
               WHERE userId IN (${userPlaceholders})`,
         args: reviewerIds,
@@ -781,68 +1211,84 @@ export async function evaluateReviewIntegrityOnWrite(
       );
       const clusterPlaceMap = await fetchPlaceMetaMap(db, candidatePlaceIds);
 
-      // Map: businessId -> Set of overlapping userIds (physical places only)
-      const bizToUsers = new Map<string, Set<string>>();
+      const bizToUsers90d = new Map<string, Set<string>>();
+      const bizToUsers72h = new Map<string, Set<string>>();
       const bizNameMap = new Map<string, { name: string; city?: string | null; country?: string | null }>();
       const reviewsByUserAndBiz: Array<{
         id: string;
         userId: string;
         businessId: string;
+        ms: number;
       }> = [];
 
       for (const r of clusterRs.rows as any[]) {
         const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
-        if (ms < cutoffMs) continue;
+        if (ms < cutoff90d) continue;
         const pid = String(r.placeId || "");
         const uid = String(r.userId || "");
         if (!pid || !uid) continue;
 
         const pMeta = extractReviewCoordsAndMeta(r, clusterPlaceMap);
-        if (pMeta.entityType !== "physical_place") continue;
+        if (pMeta.entityType !== "physical_place" && isGlobalBrandDomain(pid, clusterPlaceMap.get(pid)?.brandDomain)) {
+          continue;
+        }
 
-        if (!bizToUsers.has(pid)) bizToUsers.set(pid, new Set());
-        bizToUsers.get(pid)!.add(uid);
+        if (!bizToUsers90d.has(pid)) bizToUsers90d.set(pid, new Set());
+        bizToUsers90d.get(pid)!.add(uid);
+
+        if (Math.abs(reviewCreatedMs - ms) <= window72hMs) {
+          if (!bizToUsers72h.has(pid)) bizToUsers72h.set(pid, new Set());
+          bizToUsers72h.get(pid)!.add(uid);
+        }
+
         bizNameMap.set(pid, {
           name: pMeta.businessName,
           city: pMeta.city,
           country: pMeta.country,
         });
-        reviewsByUserAndBiz.push({ id: String(r.id), userId: uid, businessId: pid });
+        reviewsByUserAndBiz.push({ id: String(r.id), userId: uid, businessId: pid, ms });
       }
 
-      // 3. Identify businesses reviewed by >= 3 users from this exact cohort
-      const sharedBusinessIds: string[] = [];
-      for (const [pid, usersSet] of bizToUsers.entries()) {
-        if (usersSet.size >= 3) {
-          sharedBusinessIds.push(pid);
-        }
-      }
+      // Check 72h synchronized overlap (>= 3 accounts x >= 2 businesses) first, then 90d (>= 3 accounts x >= 3 businesses)
+      const shared72hBiz = Array.from(bizToUsers72h.entries())
+        .filter(([, uSet]) => uSet.size >= 3)
+        .map(([pid]) => pid);
+      const shared90dBiz = Array.from(bizToUsers90d.entries())
+        .filter(([, uSet]) => uSet.size >= 3)
+        .map(([pid]) => pid);
 
-      if (sharedBusinessIds.length >= 3) {
-        // Count how many of the shared businesses each reviewer participated in
+      const is72hSyncTrigger = shared72hBiz.length >= 2;
+      const is90dTrigger = shared90dBiz.length >= 3;
+
+      if (is72hSyncTrigger || is90dTrigger) {
+        const activeBizIds = is90dTrigger ? shared90dBiz : shared72hBiz;
+        const activeBizToUsers = is90dTrigger ? bizToUsers90d : bizToUsers72h;
+        const minBizPerUser = is90dTrigger ? 3 : 2;
+        const windowDays = is90dTrigger ? 90 : 3;
+
         const userSharedCount = new Map<string, number>();
-        for (const pid of sharedBusinessIds) {
-          for (const uid of bizToUsers.get(pid)!) {
+        for (const pid of activeBizIds) {
+          for (const uid of activeBizToUsers.get(pid) || []) {
             userSharedCount.set(uid, (userSharedCount.get(uid) || 0) + 1);
           }
         }
 
         const coreRingUsers = Array.from(userSharedCount.entries())
-          .filter(([, count]) => count >= 3)
+          .filter(([, count]) => count >= minBizPerUser)
           .sort((a, b) => b[1] - a[1]);
 
         if (coreRingUsers.length >= 3) {
           const coreUserSet = new Set(coreRingUsers.map(([uid]) => uid));
-          const sharedBizSet = new Set(sharedBusinessIds);
+          const sharedBizSet = new Set(activeBizIds);
 
           const proof: ReviewerRingProof = {
             kind: "reviewer_ring_overlap",
-            sharedBusinessCount: sharedBusinessIds.length,
+            sharedBusinessCount: activeBizIds.length,
             overlappingReviewerCount: coreRingUsers.length,
             windowDays,
-            sharedBusinesses: sharedBusinessIds.slice(0, 10).map((pid) => {
+            sharedBusinesses: activeBizIds.slice(0, 10).map((pid) => {
               const meta = bizNameMap.get(pid);
-              const sharedCount = Array.from(bizToUsers.get(pid) || []).filter((u) =>
+              const sharedCount = Array.from(activeBizToUsers.get(pid) || []).filter((u) =>
                 coreUserSet.has(u)
               ).length;
               return {
@@ -858,10 +1304,12 @@ export async function evaluateReviewIntegrityOnWrite(
               handle: businessReviewers.get(uid) || sanitizePublicHandle(null, uid),
               reviewCountInCluster: count,
             })),
-            summaryText: `${coreRingUsers.length} accounts reviewed the exact same ${sharedBusinessIds.length} physical businesses within ${windowDays} days.`,
+            summaryText:
+              windowDays <= 3
+                ? `${coreRingUsers.length} accounts reviewed ${activeBizIds.length} of the same businesses within a 72-hour window.`
+                : `${coreRingUsers.length} accounts reviewed the exact same ${activeBizIds.length} businesses within ${windowDays} days.`,
           };
 
-          // Retroactively batch-flag every review in the overlapping cluster
           for (const item of reviewsByUserAndBiz) {
             if (coreUserSet.has(item.userId) && sharedBizSet.has(item.businessId)) {
               const flag = await upsertIntegrityFlag(db, {
@@ -884,7 +1332,7 @@ export async function evaluateReviewIntegrityOnWrite(
   }
 
   // =========================================================================
-  // RULE C: Inorganic Velocity Bursts (24h/72h Spike vs 30-day Baseline)
+  // RULE C: Review Velocity Burst (60-minute spike OR 24h/72h spike vs baseline)
   // =========================================================================
   if (input.businessId) {
     const bizAllRs = await db.execute({
@@ -901,30 +1349,36 @@ export async function evaluateReviewIntegrityOnWrite(
       ms: parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null),
     }));
 
-    const dayMs = 24 * 60 * 60 * 1000;
+    const hourMs = 60 * 60 * 1000;
+    const dayMs = 24 * hourMs;
+    const cutoff60m = reviewCreatedMs - hourMs;
     const cutoff24h = reviewCreatedMs - dayMs;
     const cutoff72h = reviewCreatedMs - 3 * dayMs;
     const cutoff30d = reviewCreatedMs - 30 * dayMs;
 
+    const in60m = reviews.filter((r) => r.ms >= cutoff60m && r.ms <= reviewCreatedMs + 60000);
     const in24h = reviews.filter((r) => r.ms >= cutoff24h && r.ms <= reviewCreatedMs + 60000);
     const in72h = reviews.filter((r) => r.ms >= cutoff72h && r.ms <= reviewCreatedMs + 60000);
     const priorBaseline = reviews.filter((r) => r.ms >= cutoff30d && r.ms < cutoff72h);
 
-    // Conservative floor of 0.25 reviews/day prevents false flags on quiet businesses with 1–2 reviews
     const baselineDailyAvg = Math.max(0.25, priorBaseline.length / 27);
-    const rate24h = in24h.length;
-    const rate72hPerDay = in72h.length / 3;
+    const mult24h = in24h.length / baselineDailyAvg;
+    const mult72h = in72h.length / 3 / baselineDailyAvg;
 
-    const mult24h = rate24h / baselineDailyAvg;
-    const mult72h = rate72hPerDay / baselineDailyAvg;
+    const trigger60m = in60m.length >= 5;
+    const trigger24h = !trigger60m && in24h.length >= 5 && mult24h >= 5;
+    const trigger72h = !trigger60m && !trigger24h && in72h.length >= 7 && mult72h >= 5;
 
-    const trigger24h = in24h.length >= 5 && mult24h >= 5;
-    const trigger72h = !trigger24h && in72h.length >= 7 && mult72h >= 5;
-
-    if (trigger24h || trigger72h) {
-      const burstReviews = trigger24h ? in24h : in72h;
-      const burstWindowHours = trigger24h ? 24 : 72;
-      const multiplier = Math.round((trigger24h ? mult24h : mult72h) * 10) / 10;
+    if (trigger60m || trigger24h || trigger72h) {
+      const burstReviews = trigger60m ? in60m : trigger24h ? in24h : in72h;
+      const burstWindowHours = trigger60m ? 1 : trigger24h ? 24 : 72;
+      const multiplier = Math.round(
+        (trigger60m
+          ? (in60m.length * 24) / baselineDailyAvg
+          : trigger24h
+          ? mult24h
+          : mult72h) * 10
+      ) / 10;
 
       const starBreakdown: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
       let extremeCount = 0;
@@ -934,7 +1388,6 @@ export async function evaluateReviewIntegrityOnWrite(
       }
       const extremeRatio = burstReviews.length > 0 ? extremeCount / burstReviews.length : 0;
 
-      // Build 10 daily buckets ending on the burst day for pure-SVG mini spike chart
       const buckets: VelocityBurstBucket[] = [];
       for (let offset = 9; offset >= 0; offset--) {
         const bucketEnd = reviewCreatedMs - offset * dayMs;
@@ -943,11 +1396,12 @@ export async function evaluateReviewIntegrityOnWrite(
         const dt = new Date(bucketEnd);
         const dateKey = dt.toISOString().slice(0, 10);
         const label = dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-        const isBurstWindow = trigger24h ? offset === 0 : offset <= 2;
+        const isBurstWindow = trigger60m || trigger24h ? offset === 0 : offset <= 2;
         buckets.push({ label, dateKey, count, isBurstWindow });
       }
 
       const severity: IntegritySeverity =
+        trigger60m ||
         (extremeRatio >= 0.8 && burstReviews.length >= 5) ||
         (burstReviews.length >= 6 && multiplier >= 8)
           ? "exclude"
@@ -965,10 +1419,11 @@ export async function evaluateReviewIntegrityOnWrite(
         extremeRatingRatio: Math.round(extremeRatio * 100),
         starBreakdown,
         buckets,
-        summaryText: `${burstReviews.length} reviews arrived within ${burstWindowHours}h (${multiplier}x the 30-day baseline of ${Math.round(baselineDailyAvg * 10) / 10}/day, with ${Math.round(extremeRatio * 100)}% 1★/5★ ratings).`,
+        summaryText: trigger60m
+          ? `${burstReviews.length} reviews arrived within 60 minutes (${Math.round(extremeRatio * 100)}% 1★/5★ ratings vs. ${Math.round(baselineDailyAvg * 10) / 10}/day baseline).`
+          : `${burstReviews.length} reviews arrived within ${burstWindowHours}h (${multiplier}x the 30-day baseline of ${Math.round(baselineDailyAvg * 10) / 10}/day, with ${Math.round(extremeRatio * 100)}% 1★/5★ ratings).`,
       };
 
-      // Retroactively batch-flag all reviews in the detected burst window
       for (const br of burstReviews) {
         const flag = await upsertIntegrityFlag(db, {
           id: `flag_burst_${br.id}`,
@@ -986,9 +1441,6 @@ export async function evaluateReviewIntegrityOnWrite(
     }
   }
 
-  // =========================================================================
-  // Consolidate statuses for all affected reviews + recompute business summaries
-  // =========================================================================
   const updatedReviewStatuses: Array<{
     reviewId: string;
     integrityStatus: IntegrityStatus;
@@ -1112,7 +1564,7 @@ export async function getBusinessIntegrityDetails(
   db: Client,
   businessId: string
 ): Promise<BusinessIntegritySummary> {
-  let summaryRs = await db.execute({
+  const summaryRs = await db.execute({
     sql: `SELECT * FROM business_integrity_summary WHERE business_id = ?`,
     args: [businessId],
   });
@@ -1122,6 +1574,8 @@ export async function getBusinessIntegrityDetails(
     summary = await recomputeBusinessIntegritySummary(db, businessId);
   } else {
     const r = summaryRs.rows[0] as any;
+    const burstSummary = safeParseJson<VelocityBurstProof>(r.burst_summary_json);
+    const overlapSummary = safeParseJson<ReviewerRingProof>(r.overlap_summary_json);
     summary = {
       businessId,
       activeAlertType: (r.active_alert_type as IntegrityFlagType) || null,
@@ -1130,13 +1584,32 @@ export async function getBusinessIntegrityDetails(
       flaggedSoftCount: Number(r.flagged_soft_count || 0),
       isolatedAvgRating: Number(r.isolated_avg_rating || 0),
       totalReviewCount: Number(r.counted_review_count || 0) + Number(r.excluded_review_count || 0),
-      burstSummary: safeParseJson<VelocityBurstProof>(r.burst_summary_json),
-      overlapSummary: safeParseJson<ReviewerRingProof>(r.overlap_summary_json),
+      burstSummary,
+      overlapSummary,
+      hasSixtyMinuteSpike: Boolean(burstSummary && burstSummary.burstWindowHours <= 1),
+      clusterStatus: overlapSummary
+        ? {
+            detected: true,
+            overlappingAccountCount: overlapSummary.overlappingReviewerCount,
+            sharedBusinessCount: overlapSummary.sharedBusinessCount,
+            windowHours: overlapSummary.windowDays <= 3 ? 72 : overlapSummary.windowDays * 24,
+            sharedBusinesses: overlapSummary.sharedBusinesses,
+            overlappingReviewers: overlapSummary.overlappingReviewers,
+            summaryText: overlapSummary.summaryText,
+          }
+        : {
+            detected: false,
+            overlappingAccountCount: 0,
+            sharedBusinessCount: 0,
+            windowHours: 72,
+            sharedBusinesses: [],
+            overlappingReviewers: [],
+            summaryText: "No coordinated cluster detected",
+          },
       updatedAt: String(r.updated_at || new Date().toISOString()),
     };
   }
 
-  // Build 12-week activity histogram from indexed place reviews
   const reviewsRs = await db.execute({
     sql: `SELECT id, createdAt, created_at_ms, integrity_status
           FROM videoReviews WHERE placeId = ?`,
@@ -1165,7 +1638,9 @@ export async function getBusinessIntegrityDetails(
       totalCount: inWeek.length,
       countedCount,
       flaggedCount,
-      isBurstSpike: flaggedCount >= 3 || (summary.activeAlertType === "velocity_burst" && w === 0 && inWeek.length >= 5),
+      isBurstSpike:
+        flaggedCount >= 3 ||
+        (summary.activeAlertType === "velocity_burst" && w === 0 && inWeek.length >= 5),
     });
   }
 
@@ -1174,46 +1649,121 @@ export async function getBusinessIntegrityDetails(
 }
 
 /**
- * Fetches chronological public Activity Timeline, footprint metrics, Top Cities/Countries breakdown,
- * and consecutive 24h distance/time connectors for a reviewer profile.
+ * Fetches chronological public Activity Timeline, synced review list, footprint metrics,
+ * co-reviewer cluster status, public handle history, and physical vs. online gap connectors.
  */
 export async function getUserIntegrityTimeline(
   db: Client,
-  userIdentifier: string
+  userIdentifier: string,
+  options?: {
+    fallbackReviews?: any[];
+    isDeletedReview?: (id: string) => boolean;
+  }
 ): Promise<UserIntegrityTimelineResponse> {
   const cleanId = String(userIdentifier || "").trim();
+  const cleanNoAt = cleanId.replace(/^@+/, "");
+  const cleanCompact = cleanNoAt.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-  // Match user profile by id, name/handle, or email (never returning email!)
   const userRs = await db.execute({
     sql: `SELECT id, name, home_city, home_country, data
           FROM users
-          WHERE id = ? OR LOWER(name) = LOWER(?) OR LOWER(email) = LOWER(?)
+          WHERE id = ? OR LOWER(name) = LOWER(?) OR LOWER(name) = LOWER(?) OR LOWER(email) = LOWER(?)
           LIMIT 1`,
-    args: [cleanId, cleanId, cleanId],
+    args: [cleanId, cleanId, cleanNoAt, cleanId],
   });
   const userRow = userRs.rows[0] as any;
   const userData = safeParseJson<any>(userRow?.data);
 
   const resolvedUserId = userRow?.id ? String(userRow.id) : cleanId;
-  const homeCity = userRow?.home_city || userData?.homeCity || userData?.home_city || null;
-  const homeCountry = userRow?.home_country || userData?.homeCountry || userData?.home_country || null;
+  const homeCity = userRow?.home_city || userData?.homeCity || userData?.home_city || userData?.city || null;
+  const homeCountry = userRow?.home_country || userData?.homeCountry || userData?.home_country || userData?.country || null;
   const passkeyVerified = Boolean(userData?.passkeyProtected || userData?.isVerified);
 
-  // Match reviews by userId OR authorName handle (safe parameterized query)
+  const resolvedUserName = String(userRow?.name || userData?.name || "").trim();
+  const resolvedUserHandle = String(userData?.handle || "").replace(/^@+/, "").trim();
+
+  // Pull from BunnyDB using all identity aliases so counts match 100% with frontend profile view
+  const matchTerms = Array.from(
+    new Set(
+      [resolvedUserId, cleanId, cleanNoAt, resolvedUserName, resolvedUserHandle]
+        .map((s) => String(s || "").trim())
+        .filter(Boolean)
+    )
+  );
+
+  const whereParts = matchTerms.map(() => "LOWER(userId) = LOWER(?) OR LOWER(authorName) = LOWER(?)").join(" OR ");
+  const whereArgs = matchTerms.flatMap((t) => [t, t]);
+
   const reviewsRs = await db.execute({
-    sql: `SELECT id, placeId, placeName, authorName, userId, rating, thumbnailUrl, createdAt, created_at_ms, integrity_status, integrity_risk_score, data
+    sql: `SELECT id, placeId, placeName, authorName, userId, rating, thumbnailUrl, createdAt, created_at_ms, integrity_status, integrity_risk_score, venue_mode, data
           FROM videoReviews
-          WHERE userId = ? OR LOWER(authorName) = LOWER(?)
+          WHERE ${whereParts || "userId = ?"}
           ORDER BY COALESCE(created_at_ms, 0) DESC, createdAt DESC
           LIMIT 150`,
-    args: [resolvedUserId, cleanId],
+    args: whereArgs.length > 0 ? whereArgs : [resolvedUserId],
   });
 
-  const rows = reviewsRs.rows as any[];
+  // Merge BunnyDB rows + fallback local/feed reviews deduplicated by ID so header, Photos & Timeline ALWAYS match!
+  const rowById = new Map<string, any>();
+  for (const r of reviewsRs.rows as any[]) {
+    const rid = String(r.id || "");
+    if (!rid || options?.isDeletedReview?.(rid)) continue;
+    rowById.set(rid, r);
+  }
+
+  if (Array.isArray(options?.fallbackReviews)) {
+    const termSetLower = new Set(matchTerms.map((t) => t.toLowerCase()));
+    const termSetCompact = new Set(
+      matchTerms.map((t) => t.toLowerCase().replace(/[^a-z0-9]/g, "")).filter(Boolean)
+    );
+    if (cleanCompact) termSetCompact.add(cleanCompact);
+
+    for (const v of options.fallbackReviews) {
+      if (!v || !v.id || options?.isDeletedReview?.(String(v.id))) continue;
+      const rid = String(v.id);
+      if (rowById.has(rid)) continue;
+
+      const vCandidates = [
+        v.userId,
+        v.author?.id,
+        v.author?.userId,
+        v.author?.name,
+        v.authorName,
+        String(v.author?.handle || "").replace(/^@+/, ""),
+      ]
+        .map((x) => String(x || "").trim())
+        .filter(Boolean);
+
+      const isMatch = vCandidates.some((cand) => {
+        const low = cand.toLowerCase();
+        const cmp = low.replace(/[^a-z0-9]/g, "");
+        return termSetLower.has(low) || (cmp && termSetCompact.has(cmp));
+      });
+
+      if (isMatch) {
+        rowById.set(rid, {
+          id: rid,
+          placeId: v.placeId || "",
+          placeName: v.placeName || v.businessName || "",
+          authorName: v.author?.name || v.authorName || "",
+          userId: v.userId || v.author?.userId || v.author?.id || resolvedUserId,
+          rating: v.rating || 5,
+          thumbnailUrl: v.photoUrl || v.thumbnailUrl || "",
+          createdAt: v.createdAt || (v.createdAtMs ? new Date(v.createdAtMs).toISOString() : new Date().toISOString()),
+          created_at_ms: v.createdAtMs || parseTimestampMs(v.createdAt, null),
+          integrity_status: v.integrityStatus || v.integrity_status || "standard",
+          integrity_risk_score: v.integrityRiskScore ?? v.integrity_risk_score ?? 0,
+          venue_mode: v.venueMode || v.venue_mode || null,
+          data: v,
+        });
+      }
+    }
+  }
+
+  const rows = Array.from(rowById.values());
   const placeIds = rows.map((r) => String(r.placeId || "")).filter(Boolean);
   const placeMap = await fetchPlaceMetaMap(db, placeIds);
 
-  // Load flags for all reviews in one batched query
   const reviewIds = rows.map((r) => String(r.id)).filter(Boolean);
   const flagsByReview = new Map<string, ReviewIntegrityFlag[]>();
   if (reviewIds.length > 0) {
@@ -1243,10 +1793,11 @@ export async function getUserIntegrityTimeline(
     }
   }
 
-  // Sort strictly descending by numeric timestamp
+  const reviewerHome = { city: homeCity, country: homeCountry };
+
   const enriched: UserTimelineEntry[] = rows
     .map((r) => {
-      const meta = extractReviewCoordsAndMeta(r, placeMap);
+      const meta = extractReviewCoordsAndMeta(r, placeMap, reviewerHome);
       const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
       const parsed = safeParseJson<any>(r.data);
       return {
@@ -1254,6 +1805,7 @@ export async function getUserIntegrityTimeline(
         businessId: String(r.placeId || ""),
         businessName: meta.businessName,
         entityType: meta.entityType,
+        venueMode: meta.venueMode,
         city: meta.city,
         country: meta.country,
         latitude: meta.latitude,
@@ -1270,54 +1822,118 @@ export async function getUserIntegrityTimeline(
     })
     .sort((a, b) => b.createdAtMs - a.createdAtMs);
 
-  // Compute consecutive 24h distance/time connectors between physical-place reviews
+  // Compute consecutive timeline connectors:
+  // - If EITHER review is `online`, emit ONLY the time gap (NEVER `0 km`!)
+  // - ONLY calculate Haversine km distance between two consecutive `physical` reviews that BOTH have valid coordinates
+  // - Highlight in amber/red with `Impossible Travel Flag` tooltip if > 800 km in < 2h or > 900 km/h
   for (let i = 0; i < enriched.length - 1; i++) {
     const newer = enriched[i];
     const older = enriched[i + 1];
-    if (
-      newer.entityType !== "physical_place" ||
-      older.entityType !== "physical_place" ||
-      newer.businessId === older.businessId ||
-      !hasValidCoordinates(newer.latitude, newer.longitude) ||
-      !hasValidCoordinates(older.latitude, older.longitude)
-    ) {
+    const elapsedMinutes = Math.max(1, (newer.createdAtMs - older.createdAtMs) / 60000);
+
+    if (newer.venueMode === "online" || older.venueMode === "online") {
+      if (elapsedMinutes <= 7 * 24 * 60) {
+        newer.connectorToPrevious = {
+          mode: "online",
+          fromBusinessName: older.businessName,
+          toBusinessName: newer.businessName,
+          fromCity: older.city,
+          toCity: newer.city,
+          distanceKm: null,
+          distanceMiles: null,
+          elapsedMinutes: Math.round(elapsedMinutes),
+          impliedSpeedKmh: null,
+          isRapidGap: false,
+          isExcludedGap: false,
+          isImpossibleTravel: false,
+        };
+      }
       continue;
     }
 
-    const elapsedMinutes = Math.max(1, (newer.createdAtMs - older.createdAtMs) / 60000);
-    if (elapsedMinutes > 24 * 60) continue;
+    // Both are physical reviews
+    if (
+      newer.businessId !== older.businessId &&
+      hasValidCoordinates(newer.latitude, newer.longitude) &&
+      hasValidCoordinates(older.latitude, older.longitude)
+    ) {
+      if (elapsedMinutes > 48 * 60) continue;
 
-    const distanceKm = haversineDistanceKm(
-      older.latitude!,
-      older.longitude!,
-      newer.latitude!,
-      newer.longitude!
-    );
-    const impliedSpeedKmh = distanceKm / (elapsedMinutes / 60);
-    const isExcludedGap =
-      (distanceKm > 300 && elapsedMinutes < 120) ||
-      (distanceKm > 1000 && elapsedMinutes < 360) ||
-      (distanceKm > 100 && impliedSpeedKmh > 900);
-    const isRapidGap =
-      isExcludedGap ||
-      (distanceKm > 150 && elapsedMinutes < 60) ||
-      (distanceKm > 80 && impliedSpeedKmh > 250);
+      const distanceKm = haversineDistanceKm(
+        older.latitude!,
+        older.longitude!,
+        newer.latitude!,
+        newer.longitude!
+      );
 
-    newer.connectorToPrevious = {
-      fromBusinessName: older.businessName,
-      toBusinessName: newer.businessName,
-      fromCity: older.city,
-      toCity: newer.city,
-      distanceKm: Math.round(distanceKm),
-      distanceMiles: Math.round(distanceKm * KM_TO_MILES),
-      elapsedMinutes: Math.round(elapsedMinutes),
-      impliedSpeedKmh: Math.round(impliedSpeedKmh),
-      isRapidGap,
-      isExcludedGap,
-    };
+      // Never display `0 km` for same-area/same-building visits
+      if (distanceKm < 1) {
+        newer.connectorToPrevious = {
+          mode: "physical",
+          fromBusinessName: older.businessName,
+          toBusinessName: newer.businessName,
+          fromCity: older.city,
+          toCity: newer.city,
+          distanceKm: null,
+          distanceMiles: null,
+          elapsedMinutes: Math.round(elapsedMinutes),
+          impliedSpeedKmh: null,
+          isRapidGap: false,
+          isExcludedGap: false,
+          isImpossibleTravel: false,
+        };
+        continue;
+      }
+
+      const impliedSpeedKmh = distanceKm / (elapsedMinutes / 60);
+      const isImpossibleTravel =
+        (distanceKm > 800 && elapsedMinutes < 120) ||
+        (distanceKm > 100 && impliedSpeedKmh > 900);
+      const isExcludedGap =
+        isImpossibleTravel ||
+        (distanceKm > 300 && elapsedMinutes < 120) ||
+        (distanceKm > 1000 && elapsedMinutes < 360);
+      const isRapidGap =
+        isExcludedGap ||
+        (distanceKm > 150 && elapsedMinutes < 60) ||
+        (distanceKm > 80 && impliedSpeedKmh > 250);
+
+      newer.connectorToPrevious = {
+        mode: "physical",
+        fromBusinessName: older.businessName,
+        toBusinessName: newer.businessName,
+        fromCity: older.city,
+        toCity: newer.city,
+        distanceKm: Math.round(distanceKm),
+        distanceMiles: Math.round(distanceKm * KM_TO_MILES),
+        elapsedMinutes: Math.round(elapsedMinutes),
+        impliedSpeedKmh: Math.round(impliedSpeedKmh),
+        isRapidGap,
+        isExcludedGap,
+        isImpossibleTravel,
+        tooltipText: isImpossibleTravel
+          ? `Impossible Travel Flag: ${Math.round(distanceKm).toLocaleString()} km in ${formatDurationShort(elapsedMinutes)} (~${Math.round(impliedSpeedKmh).toLocaleString()} km/h implied speed)`
+          : undefined,
+      };
+    } else if (elapsedMinutes <= 48 * 60) {
+      // Physical venues without exact GPS coords -> show time gap only (never fabricate 0 km)
+      newer.connectorToPrevious = {
+        mode: "physical",
+        fromBusinessName: older.businessName,
+        toBusinessName: newer.businessName,
+        fromCity: older.city,
+        toCity: newer.city,
+        distanceKm: null,
+        distanceMiles: null,
+        elapsedMinutes: Math.round(elapsedMinutes),
+        impliedSpeedKmh: null,
+        isRapidGap: false,
+        isExcludedGap: false,
+        isImpossibleTravel: false,
+      };
+    }
   }
 
-  // Compute footprint stats & Top Cities / Countries breakdown
   const citySet = new Set<string>();
   const countrySet = new Set<string>();
   const locationCounter = new Map<string, UserTimelineLocationCount>();
@@ -1328,13 +1944,17 @@ export async function getUserIntegrityTimeline(
     if (e.flags.length > 0) activeFlagCount += e.flags.length;
     if (e.integrityStatus === "excluded_from_score") excludedReviewCount++;
 
-    if (e.city) citySet.add(e.city.toLowerCase());
-    if (e.country) countrySet.add(e.country.toLowerCase());
+    if (e.venueMode === "physical") {
+      if (e.city) citySet.add(e.city.toLowerCase());
+      if (e.country) countrySet.add(e.country.toLowerCase());
+    }
 
     const locLabel =
-      e.city && e.country
+      e.venueMode === "online"
+        ? "Online"
+        : e.city && e.country
         ? `${e.city}, ${e.country}`
-        : e.city || e.country || (e.entityType !== "physical_place" ? "Global / Online" : "");
+        : e.city || e.country || "In-Store";
 
     if (locLabel) {
       const existing = locationCounter.get(locLabel);
@@ -1343,8 +1963,8 @@ export async function getUserIntegrityTimeline(
       } else {
         locationCounter.set(locLabel, {
           label: locLabel,
-          city: e.city,
-          country: e.country,
+          city: e.venueMode === "physical" ? e.city : null,
+          country: e.venueMode === "physical" ? e.country : null,
           count: 1,
         });
       }
@@ -1360,6 +1980,14 @@ export async function getUserIntegrityTimeline(
     resolvedUserId
   );
 
+  const [clusterStatus, handleHistory] = await Promise.all([
+    detectCoReviewerClusterForUser(db, resolvedUserId),
+    getHandleHistoryForUser(db, resolvedUserId),
+  ]);
+
+  const originalHandle =
+    handleHistory.length > 0 ? handleHistory[0].previousHandle : publicHandle;
+
   return {
     userId: resolvedUserId,
     handle: publicHandle,
@@ -1373,5 +2001,8 @@ export async function getUserIntegrityTimeline(
     excludedReviewCount,
     topLocations,
     entries: enriched,
+    clusterStatus,
+    handleHistory,
+    originalHandle,
   };
 }

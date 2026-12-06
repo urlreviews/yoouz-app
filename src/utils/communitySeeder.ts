@@ -44,11 +44,11 @@ export interface SeedPhotoReviewDef {
 export const COMMUNITY_REVIEWERS: SeedReviewer[] = [
   {
     id: "usr_sofia_rossi",
-    name: "Sofia Rossi",
-    firstName: "Sofia",
-    lastName: "Rossi",
-    handle: "@sofiarossi",
-    email: "sofia.rossi@community.yoouz.internal",
+    name: "Elena Conti",
+    firstName: "Elena",
+    lastName: "Conti",
+    handle: "@elena-conti",
+    email: "elena.conti@community.yoouz.internal",
     bio: "Visual storyteller & fashion buyer. Obsessed with natural fabrics, quiet tailoring, and morning espressos.",
     city: "Milan",
     country: "Italy",

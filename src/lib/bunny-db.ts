@@ -59,6 +59,7 @@ const ALL_TABLE_SCHEMAS = [
     integrity_status TEXT DEFAULT 'standard',
     integrity_risk_score INTEGER DEFAULT 0,
     created_at_ms INTEGER,
+    venue_mode TEXT DEFAULT 'physical',
     data TEXT,
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -198,6 +199,13 @@ const ALL_TABLE_SCHEMAS = [
     note TEXT NOT NULL,
     status TEXT DEFAULT 'open' CHECK (status IN ('open', 'reviewed')),
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS handle_history (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    previous_handle TEXT NOT NULL,
+    new_handle TEXT NOT NULL,
+    changed_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`
 ];
 
@@ -272,7 +280,8 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
       "agencies",
       "review_integrity_flags",
       "business_integrity_summary",
-      "integrity_appeals"
+      "integrity_appeals",
+      "handle_history"
     ];
 
     for (const tbl of tables) {
@@ -360,6 +369,22 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
     } catch (e: any) {
       console.warn("⚠️ [BunnyDB] Incremental review_photos sync notice:", e?.message || e);
     }
+
+    // Ensure legacy demo profile rename & physical/online venue modes stay clean after remote sync
+    try {
+      const cleanupSqls = [
+        `UPDATE users SET name = 'Elena Conti', firstName = 'Elena', lastName = 'Conti', home_city = COALESCE(NULLIF(home_city, ''), 'Milan'), home_country = COALESCE(NULLIF(home_country, ''), 'Italy'), data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE id = 'usr_sofia_rossi' OR LOWER(name) IN ('sofia rossi', 'elena rossi')`,
+        `UPDATE videoReviews SET authorName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE userId = 'usr_sofia_rossi' OR LOWER(authorName) IN ('sofia rossi', 'elena rossi') OR data LIKE '%Sofia Rossi%' OR data LIKE '%Elena Rossi%'`,
+        `UPDATE comments SET userName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti') WHERE userId = 'usr_sofia_rossi' OR LOWER(userName) = 'sofia rossi'`,
+        `UPDATE videoReviews SET venue_mode = 'online', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"Beaverton, OR"', '"placeCity":"Online","venueMode":"online"'), '"placeAddress":"One Bowerman Dr"', '"placeAddress":""'), '"placeCountry":"United States"', '"placeCountry":""'), '"placeCountry":"USA"', '"placeCountry":""') WHERE id = 'rev_w3_nike_45'`,
+        `UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(data, '"placeCity":"Online"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4654,"placeLongitude":9.1943'), '"placeCountry":"United States"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"') WHERE id = 'rev_zara_apparel_01'`,
+        `UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"San Francisco"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4773,"placeLongitude":9.2082'), '"placeCountry":"Japan"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"'), '"placeAddress":"350 Mission St, San Francisco, CA 94105"', '"placeAddress":"Corso Buenos Aires, Milan, Italy"') WHERE id = 'rev_w3_sephora_46'`
+      ];
+      for (const sql of cleanupSqls) {
+        await localClient.execute(sql).catch(() => {});
+        if (remoteClient) await remoteClient.execute(sql).catch(() => {});
+      }
+    } catch {}
   };
 
   initialRemoteSyncPromise = runSync().catch(() => {});
@@ -746,6 +771,13 @@ export async function initBunnyDbSchema() {
       note TEXT NOT NULL,
       status TEXT DEFAULT 'open' CHECK (status IN ('open', 'reviewed')),
       created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS handle_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      previous_handle TEXT NOT NULL,
+      new_handle TEXT NOT NULL,
+      changed_at TEXT DEFAULT CURRENT_TIMESTAMP
     )`
   ];
 
@@ -758,7 +790,8 @@ export async function initBunnyDbSchema() {
     "CREATE INDEX IF NOT EXISTS idx_flags_business_id ON review_integrity_flags (business_id, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_flags_type ON review_integrity_flags (flag_type)",
     "CREATE INDEX IF NOT EXISTS idx_appeals_flag_id ON integrity_appeals (flag_id)",
-    "CREATE INDEX IF NOT EXISTS idx_appeals_user_id ON integrity_appeals (user_id)"
+    "CREATE INDEX IF NOT EXISTS idx_appeals_user_id ON integrity_appeals (user_id)",
+    "CREATE INDEX IF NOT EXISTS idx_handle_history_user_id ON handle_history (user_id, changed_at DESC)"
   ];
 
   try {
@@ -779,9 +812,19 @@ export async function initBunnyDbSchema() {
     try { await client.execute("ALTER TABLE videoReviews ADD COLUMN integrity_status TEXT DEFAULT 'standard'"); } catch (e) {}
     try { await client.execute("ALTER TABLE videoReviews ADD COLUMN integrity_risk_score INTEGER DEFAULT 0"); } catch (e) {}
     try { await client.execute("ALTER TABLE videoReviews ADD COLUMN created_at_ms INTEGER"); } catch (e) {}
+    try { await client.execute("ALTER TABLE videoReviews ADD COLUMN venue_mode TEXT DEFAULT 'physical'"); } catch (e) {}
     for (const idxSql of integrityIndexes) {
       try { await client.execute(idxSql); } catch (e) {}
     }
+    // Idempotent cleanup of legacy demo profile name "Sofia Rossi" -> "Elena Conti" (@elena-conti) & physical/online venue modes (durable on local + remote BunnyDB)
+    try {
+      await executeDurableBunnyDb(`UPDATE users SET name = 'Elena Conti', firstName = 'Elena', lastName = 'Conti', home_city = COALESCE(NULLIF(home_city, ''), 'Milan'), home_country = COALESCE(NULLIF(home_country, ''), 'Italy'), data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE id = 'usr_sofia_rossi' OR LOWER(name) IN ('sofia rossi', 'elena rossi')`);
+      await executeDurableBunnyDb(`UPDATE videoReviews SET authorName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE userId = 'usr_sofia_rossi' OR LOWER(authorName) IN ('sofia rossi', 'elena rossi') OR data LIKE '%Sofia Rossi%' OR data LIKE '%Elena Rossi%'`);
+      await executeDurableBunnyDb(`UPDATE comments SET userName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti') WHERE userId = 'usr_sofia_rossi' OR LOWER(userName) = 'sofia rossi'`);
+      await executeDurableBunnyDb(`UPDATE videoReviews SET venue_mode = 'online', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"Beaverton, OR"', '"placeCity":"Online","venueMode":"online"'), '"placeAddress":"One Bowerman Dr"', '"placeAddress":""'), '"placeCountry":"United States"', '"placeCountry":""'), '"placeCountry":"USA"', '"placeCountry":""') WHERE id = 'rev_w3_nike_45'`);
+      await executeDurableBunnyDb(`UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(data, '"placeCity":"Online"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4654,"placeLongitude":9.1943'), '"placeCountry":"United States"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"') WHERE id = 'rev_zara_apparel_01'`);
+      await executeDurableBunnyDb(`UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"San Francisco"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4773,"placeLongitude":9.2082'), '"placeCountry":"Japan"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"'), '"placeAddress":"350 Mission St, San Francisco, CA 94105"', '"placeAddress":"Corso Buenos Aires, Milan, Italy"') WHERE id = 'rev_w3_sephora_46'`);
+    } catch (e) {}
     // Ensure anonymous users with blank email store NULL rather than '' so SQLite UNIQUE(email) allows multiple anonymous accounts
     try { await client.execute("UPDATE users SET email = NULL WHERE email = ''"); } catch (e) {}
     // Strict Author Immutability: Database never modifies or overrides review author names.

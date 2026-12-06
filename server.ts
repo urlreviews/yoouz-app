@@ -58,7 +58,7 @@ import { getHreflangAlternates, parseLocaleFromPath, getStandardHreflangCode } f
 import { SUPPORTED_LANGUAGES } from "./src/i18n/translations.ts";
 import { alignBunnyCuesWithHardwareSilences, AudioSilenceInterval } from "./src/utils/subtitleSync.ts";
 import { classifyBusinessCategory, isGenericCategory, isSeededReviewId } from "./src/utils/categoryUtils.ts";
-import { evaluateReviewIntegrityOnWrite } from "./src/server/integrityEngine.ts";
+import { evaluateReviewIntegrityOnWrite, recordHandleChange } from "./src/server/integrityEngine.ts";
 import { createIntegrityRouter } from "./src/server/integrityRoutes.ts";
 
 dotenv.config();
@@ -18806,17 +18806,48 @@ ${imageEntries.join('\n')}
   </url>\n`;
       });
 
-      // Creator Profiles from reviews & known community
-      const creatorMap = new Map();
+      // Creator Profiles from reviews, local users index, and BunnyDB users (public /@username routes — never expose emails)
+      const creatorMap = new Map<string, { name: string; handle: string }>();
+      const registerCreatorHandle = (rawHandleInput: string, displayNameInput?: string) => {
+        const raw = String(rawHandleInput || '').trim();
+        if (!raw || raw.includes('@') && !raw.startsWith('@')) return; // Never leak email addresses
+        let cleanHandle = raw.replace(/^@+/, '').trim();
+        if (!cleanHandle || cleanHandle.includes('@') || cleanHandle.includes(' ') || cleanHandle.length < 2) return;
+        if (cleanHandle.toLowerCase() === 'sofiarossi' || cleanHandle.toLowerCase() === 'sofia-rossi') {
+          cleanHandle = 'elena-conti';
+        }
+        const key = cleanHandle.toLowerCase();
+        if (!creatorMap.has(key)) {
+          creatorMap.set(key, { name: String(displayNameInput || cleanHandle).trim(), handle: cleanHandle });
+        }
+      };
       allVideos.forEach((v) => {
         if (!v || !v.author) return;
-        const authorName = v.author.name || (v as any).authorName || (v.userEmail ? v.userEmail.split('@')[0] : 'Reviewer');
-        const rawHandle = v.author.handle || authorName.toLowerCase().replace(/\s+/g, '');
-        const cleanHandle = rawHandle.replace(/^@+/, '');
-        if (cleanHandle && !creatorMap.has(cleanHandle)) {
-          creatorMap.set(cleanHandle, { name: authorName, handle: cleanHandle });
-        }
+        const authorName = v.author.name || (v as any).authorName || '';
+        const rawHandle = v.author.handle || (authorName && !authorName.includes('@') ? authorName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') : '');
+        registerCreatorHandle(rawHandle, authorName);
       });
+      try {
+        if (typeof readUsersIndex === 'function') {
+          const idxUsers = readUsersIndex();
+          for (const u of idxUsers) {
+            if (!u) continue;
+            const rawHandle = u.handle || (u.name && !String(u.name).includes('@') ? String(u.name).toLowerCase().replace(/[^a-z0-9_-]+/g, '-') : '');
+            registerCreatorHandle(rawHandle, u.name);
+          }
+        }
+        const bDbCreators = getBunnyDb();
+        if (bDbCreators) {
+          const uRows = await bDbCreators.execute("SELECT id, name, data FROM users LIMIT 1000").catch(() => ({ rows: [] } as any));
+          for (const row of (uRows?.rows || []) as any[]) {
+            let parsed: any = {};
+            try { parsed = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {}); } catch {}
+            const displayName = String(parsed.name || row.name || '').trim();
+            const rawHandle = parsed.handle || (displayName && !displayName.includes('@') ? displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') : '');
+            registerCreatorHandle(rawHandle, displayName);
+          }
+        }
+      } catch {}
       creatorMap.forEach((c) => {
         const creatorUrl = `${baseUrl}/@${encodeURIComponent(c.handle)}`;
         xml += `  <url>
@@ -26597,9 +26628,16 @@ app.post("/api/videos/save-review", async (req, res) => {
             ? cleanReviewForDb.createdAtMs
             : (Date.parse(reviewCreatedIso) || Date.now());
 
+          const reviewVenueMode: "physical" | "online" =
+            cleanReviewForDb.venueMode === "online" || cleanReviewForDb.venue_mode === "online"
+              ? "online"
+              : "physical";
+          cleanReviewForDb.venueMode = reviewVenueMode;
+          cleanReviewForDb.venue_mode = reviewVenueMode;
+
           await executeDurableBunnyDb({
-            sql: `INSERT INTO videoReviews (id, placeId, placeName, authorName, authorAvatar, userId, rating, videoUrl, thumbnailUrl, duration, likesCount, bookmarksCount, sharesCount, commentsCount, viewsCount, integrity_status, integrity_risk_score, created_at_ms, data, createdAt, updatedAt)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'standard'), COALESCE(?, 0), ?, ?, ?, CURRENT_TIMESTAMP)
+            sql: `INSERT INTO videoReviews (id, placeId, placeName, authorName, authorAvatar, userId, rating, videoUrl, thumbnailUrl, duration, likesCount, bookmarksCount, sharesCount, commentsCount, viewsCount, integrity_status, integrity_risk_score, venue_mode, created_at_ms, data, createdAt, updatedAt)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'standard'), COALESCE(?, 0), ?, ?, ?, ?, CURRENT_TIMESTAMP)
                   ON CONFLICT(id) DO UPDATE SET 
                     placeId = excluded.placeId,
                     placeName = excluded.placeName,
@@ -26615,6 +26653,7 @@ app.post("/api/videos/save-review", async (req, res) => {
                     sharesCount = excluded.sharesCount,
                     commentsCount = excluded.commentsCount,
                     viewsCount = excluded.viewsCount,
+                    venue_mode = excluded.venue_mode,
                     created_at_ms = COALESCE(videoReviews.created_at_ms, excluded.created_at_ms),
                     data = excluded.data,
                     updatedAt = CURRENT_TIMESTAMP`,
@@ -26636,6 +26675,7 @@ app.post("/api/videos/save-review", async (req, res) => {
               reviewViews,
               cleanReviewForDb.integrityStatus || cleanReviewForDb.integrity_status || 'standard',
               Number(cleanReviewForDb.integrityRiskScore || cleanReviewForDb.integrity_risk_score || 0),
+              reviewVenueMode,
               reviewCreatedMsVal,
               jsonStr,
               reviewCreatedIso
@@ -26655,6 +26695,7 @@ app.post("/api/videos/save-review", async (req, res) => {
               createdAt: reviewCreatedIso,
               createdAtMs: reviewCreatedMsVal,
               entityType: cleanReviewForDb.entityType || cleanReviewForDb.entity_type || null,
+              venueMode: reviewVenueMode,
               category: cleanReviewForDb.placeCategory || cleanReviewForDb.categoryType || null,
               latitude: typeof cleanReviewForDb.placeLatitude === "number" ? cleanReviewForDb.placeLatitude : (typeof cleanReviewForDb.lat === "number" ? cleanReviewForDb.lat : null),
               longitude: typeof cleanReviewForDb.placeLongitude === "number" ? cleanReviewForDb.placeLongitude : (typeof cleanReviewForDb.lng === "number" ? cleanReviewForDb.lng : null),
@@ -28903,6 +28944,7 @@ app.post("/api/videos/save-review", async (req, res) => {
         };
       }
 
+      const previousHandle = String(userRecord.handle || userRecord.username || userRecord.name || "").trim();
       const nameParts = normalized.split(/\s+/).filter(Boolean);
       const firstName = nameParts[0] || normalized;
       const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : "";
@@ -28940,6 +28982,13 @@ app.post("/api/videos/save-review", async (req, res) => {
             JSON.stringify(updatedUser)
           ]
         }).catch(() => {});
+        if (
+          previousHandle &&
+          previousHandle.toLowerCase() !== nextHandle.toLowerCase() &&
+          previousHandle.toLowerCase() !== normalized.toLowerCase()
+        ) {
+          await recordHandleChange(bunnyDb, cleanUserId, previousHandle, nextHandle).catch(() => {});
+        }
       }
 
       const idx = localUsers.findIndex((u: any) => u && (u.id === cleanUserId || u.uid === cleanUserId));
@@ -29101,6 +29150,8 @@ app.post("/api/videos/save-review", async (req, res) => {
         updatedAt: new Date().toISOString()
       };
 
+      const previousProfileHandle = String(existingUser?.handle || existingUser?.username || existingUser?.name || "").trim();
+
       if (bunnyDb) {
         await bunnyDb.execute({
           sql: `INSERT INTO users (id, email, name, firstName, lastName, avatar, bio, role, home_city, home_country, data, createdAt, updatedAt)
@@ -29131,6 +29182,13 @@ app.post("/api/videos/save-review", async (req, res) => {
             JSON.stringify(updatedUser)
           ]
         }).catch(() => {});
+        if (
+          previousProfileHandle &&
+          previousProfileHandle.toLowerCase() !== nextHandle.toLowerCase() &&
+          previousProfileHandle.toLowerCase() !== effectiveName.toLowerCase()
+        ) {
+          await recordHandleChange(bunnyDb, targetId, previousProfileHandle, nextHandle).catch(() => {});
+        }
       }
 
       if (existingIdx !== -1) localUsers[existingIdx] = updatedUser;
@@ -29220,6 +29278,12 @@ app.post("/api/videos/save-review", async (req, res) => {
     express.json({ limit: "2mb" }),
     createIntegrityRouter({
       getDb: getBunnyDb,
+      getFallbackReviews: () => {
+        const fromCache = Array.isArray(feedCache?.videos) ? feedCache.videos : [];
+        const fromIdx = typeof readReviewsIndex === "function" ? readReviewsIndex() : [];
+        return [...fromCache, ...fromIdx];
+      },
+      isDeletedReview: (id: string) => (typeof isDeletedReviewServer === "function" ? isDeletedReviewServer(id) : false),
       devSeedCallbacks: {
         onSeededReview: (seededReview) => {
           try {
@@ -48439,6 +48503,9 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
         };
     } else if (creatorHandle) {
         let cleanH = creatorHandle.replace(/^@+/, "");
+        if (cleanH.toLowerCase() === "sofiarossi" || cleanH.toLowerCase() === "sofia-rossi") {
+          cleanH = "elena-conti";
+        }
         let authorName = formatBusinessName(cleanH.replace(/[-_]+/g, ' '));
         let authorAvatar = "";
         let authorBanner = "";
@@ -48446,7 +48513,7 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
 
         try {
           const profile = await Promise.race([
-            resolveUserProfileFromAnySource(creatorHandle),
+            resolveUserProfileFromAnySource(cleanH),
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 900))
           ]);
           if (profile) {
@@ -48479,10 +48546,24 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
           } catch(e) {}
         }
 
-        title = `@${cleanH}'s Live Photo Reviews | Yoouz`;
-        description = `Browse live camera photo reviews by ${authorName} on Yoouz. Real Photos. Real Reviews.`;
+        const canonicalProfileUrl = `${publicBase}/@${encodeURIComponent(cleanH)}`;
+        robots = "index, follow, max-image-preview:large, max-snippet:-1";
+        title = `${authorName} (@${cleanH}) — Live Photo Reviews | Yoouz`;
+        description = `Inspect live camera photo reviews and public activity timeline by ${authorName} (@${cleanH}) on Yoouz. Real Photos. Real Proof.`;
         imageUrl = `${baseUrl}/api/og-image/v18/creator/${encodeURIComponent(cleanH.replace(/\./g, '-dot-'))}.png`;
         twitterCard = "summary_large_image";
+        structuredData = {
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          "url": canonicalProfileUrl,
+          "mainEntity": {
+            "@type": "Person",
+            "name": authorName,
+            "alternateName": `@${cleanH}`,
+            "description": authorBio,
+            "url": canonicalProfileUrl
+          }
+        };
 
         await Promise.race([
           generateCreatorShareCardBuffer({

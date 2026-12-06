@@ -275,6 +275,8 @@ export interface VideoReview {
   aspectRatio?: 'portrait' | 'landscape' | number;
   categoryType?: string;
   entityType?: EntityType;
+  venueMode?: 'physical' | 'online';
+  venue_mode?: 'physical' | 'online';
   placeLatitude?: number | null;
   placeLongitude?: number | null;
   integrityStatus?: IntegrityStatus;

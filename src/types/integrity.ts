@@ -105,6 +105,26 @@ export interface BusinessActivityPoint {
   isBurstSpike: boolean;
 }
 
+export type VenueMode = 'physical' | 'online';
+
+export interface HandleHistoryRecord {
+  id: string;
+  userId: string;
+  previousHandle: string;
+  newHandle: string;
+  changedAt: string;
+}
+
+export interface CoReviewerClusterStatus {
+  detected: boolean;
+  overlappingAccountCount: number;
+  sharedBusinessCount: number;
+  windowHours: number;
+  sharedBusinesses: ReviewerRingOverlapBusiness[];
+  overlappingReviewers: ReviewerRingOverlapMember[];
+  summaryText: string;
+}
+
 export interface BusinessIntegritySummary {
   businessId: string;
   activeAlertType: IntegrityFlagType | null;
@@ -115,6 +135,8 @@ export interface BusinessIntegritySummary {
   totalReviewCount: number;
   burstSummary: VelocityBurstProof | null;
   overlapSummary: ReviewerRingProof | null;
+  clusterStatus?: CoReviewerClusterStatus;
+  hasSixtyMinuteSpike?: boolean;
   activitySeries?: BusinessActivityPoint[];
   updatedAt: string;
 }
@@ -130,16 +152,19 @@ export interface IntegrityAppeal {
 }
 
 export interface TimelineDistanceConnector {
+  mode: VenueMode;
   fromBusinessName: string;
   toBusinessName: string;
   fromCity?: string | null;
   toCity?: string | null;
-  distanceKm: number;
-  distanceMiles: number;
+  distanceKm: number | null;
+  distanceMiles: number | null;
   elapsedMinutes: number;
-  impliedSpeedKmh: number;
+  impliedSpeedKmh: number | null;
   isRapidGap: boolean;
   isExcludedGap: boolean;
+  isImpossibleTravel: boolean;
+  tooltipText?: string;
 }
 
 export interface UserTimelineEntry {
@@ -147,6 +172,7 @@ export interface UserTimelineEntry {
   businessId: string;
   businessName: string;
   entityType: EntityType;
+  venueMode: VenueMode;
   city?: string | null;
   country?: string | null;
   latitude?: number | null;
@@ -181,4 +207,7 @@ export interface UserIntegrityTimelineResponse {
   excludedReviewCount: number;
   topLocations: UserTimelineLocationCount[];
   entries: UserTimelineEntry[];
+  clusterStatus: CoReviewerClusterStatus;
+  handleHistory: HandleHistoryRecord[];
+  originalHandle: string | null;
 }

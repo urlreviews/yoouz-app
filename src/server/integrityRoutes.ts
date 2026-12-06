@@ -14,6 +14,8 @@ import {
 
 export interface IntegrityRouterOptions {
   getDb: () => Client | null;
+  getFallbackReviews?: () => any[];
+  isDeletedReview?: (id: string) => boolean;
   devSeedCallbacks?: DevSeedSyncCallbacks;
 }
 
@@ -64,7 +66,7 @@ export function createIntegrityRouter(options: IntegrityRouterOptions): express.
     }
   });
 
-  // GET /api/integrity/user/:userId/timeline — Public chronological timeline + footprint + distance connectors
+  // GET /api/integrity/user/:userId/timeline — Public chronological timeline + footprint + cluster status + handle history
   router.get("/user/:userId/timeline", async (req: Request, res: Response) => {
     try {
       const userId = decodeURIComponent(String(req.params.userId || "").trim());
@@ -75,7 +77,10 @@ export function createIntegrityRouter(options: IntegrityRouterOptions): express.
       if (!db) {
         return res.status(503).json({ error: "Database unavailable" });
       }
-      const timeline = await getUserIntegrityTimeline(db, userId);
+      const timeline = await getUserIntegrityTimeline(db, userId, {
+        fallbackReviews: options.getFallbackReviews ? options.getFallbackReviews() : undefined,
+        isDeletedReview: options.isDeletedReview,
+      });
       return res.json(timeline);
     } catch (err: any) {
       console.error("[Integrity] GET /user/timeline error:", err?.message || err);

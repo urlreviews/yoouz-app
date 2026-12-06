@@ -94,7 +94,7 @@ export const WAVE3_MULTI_REVIEWS: Wave3ReviewDef[] = [
     hoursAgo: 118
   },
 
-  // 5-6. Sofia Rossi (usr_sofia_rossi) -> +2 reviews (total 3)
+  // 5-6. Elena Conti (usr_sofia_rossi) -> +2 reviews (total 3)
   {
     reviewId: "rev_w3_nike_45",
     reviewerId: "usr_sofia_rossi",
