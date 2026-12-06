@@ -8534,6 +8534,16 @@ export function App() {
               handleCloseDrawers();
               setActiveSection('business');
             }}
+            onOpenPlace={(bizId) => handleOpenPlaceDrawer(bizId)}
+            onOpenCreator={(creator) =>
+              handleOpenCreatorDrawer({
+                id: creator.id || creator.userId || creator.name,
+                userId: creator.userId || creator.id,
+                name: creator.name,
+                handle: creator.handle || creator.name,
+                avatar: creator.avatar || "",
+              })
+            }
           />
           </Suspense>
         )}
@@ -8974,6 +8984,16 @@ export function App() {
               handleCloseDrawers();
               setActiveSection('business');
             }}
+            onOpenPlace={(bizId) => handleOpenPlaceDrawer(bizId)}
+            onOpenCreator={(creator) =>
+              handleOpenCreatorDrawer({
+                id: creator.id || creator.userId || creator.name,
+                userId: creator.userId || creator.id,
+                name: creator.name,
+                handle: creator.handle || creator.name,
+                avatar: creator.avatar || "",
+              })
+            }
           />
         ) : isCreatorView ? (
           <CopoCreatorDrawer

@@ -1,8 +1,9 @@
 import React, { useEffect } from "react";
-import { X, ShieldCheck, Users, CheckCircle, MapPin, History } from "lucide-react";
+import { X, CheckCircle, MapPin, History } from "lucide-react";
 import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
 import { ReviewerAuditCharts } from "./ReviewerAuditCharts";
 import { UserActivityTimeline } from "./UserActivityTimeline";
+import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
 
 interface ReviewerAuditModalProps {
   isOpen: boolean;
@@ -14,11 +15,13 @@ interface ReviewerAuditModalProps {
   loading?: boolean;
   onInspectReviewProof: (reviewId: string) => void;
   onSelectReview?: (entry: UserTimelineEntry) => void;
+  onSelectBusiness?: (businessId: string, businessName?: string) => void;
+  onSelectReviewer?: (userId: string, handle: string) => void;
 }
 
 /**
  * Centered Google/Apple-grade 2-column Obsidian Audit Modal for Desktop (and spacious tablet view).
- * Left column: all 3 forensic audit charts + co-reviewer cluster status + handle-change audit log.
+ * Left column: live Rules A-D notices with clickable evidence + all 3 forensic charts + handle-change audit log.
  * Right column: full-height interactive chronological activity timeline with location filters & Haversine connectors.
  */
 export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
@@ -31,6 +34,8 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   loading = false,
   onInspectReviewProof,
   onSelectReview,
+  onSelectBusiness,
+  onSelectReviewer,
 }) => {
   useEffect(() => {
     if (!isOpen) return;
@@ -47,6 +52,7 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   if (!isOpen) return null;
 
   const cluster = timeline?.clusterStatus;
+  const liveNotices = timeline?.liveNotices || [];
   const hist = timeline?.handleHistory || [];
   const handleSummary =
     hist.length === 0
@@ -137,28 +143,20 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
 
         {/* Spacious 2-Column Split Body */}
         <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]">
-          {/* Left Pane: All 3 Forensic Audit Charts + Cluster + Handle Audit */}
+          {/* Left Pane: Live Rules A-D Notices + All 3 Forensic Audit Charts + Handle Audit */}
           <div className="md:col-span-5 min-h-0 overflow-y-auto p-5 space-y-4 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
-            {/* Co-Reviewer Cluster Transparency Card */}
-            {cluster?.detected ? (
-              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 space-y-1">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span>Coordinated Activity Detected · Shared Reviewer Cluster</span>
-                </div>
-                <p className="text-[11.5px] text-amber-200/85 leading-relaxed">
-                  {cluster.summaryText}
-                </p>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 px-4 py-2.5 text-xs text-zinc-400">
-                <span className="inline-flex items-center gap-2 text-zinc-200 font-medium">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>No coordinated cluster detected</span>
-                </span>
-                <span className="text-[10.5px] text-zinc-500">Public audit</span>
-              </div>
-            )}
+            <LiveIntegrityNoticesPanel
+              notices={liveNotices}
+              clusterStatus={cluster}
+              onSelectBusiness={(bizId, bizName) => {
+                onClose();
+                onSelectBusiness?.(bizId, bizName);
+              }}
+              onSelectReviewer={(uid, handle) => {
+                onClose();
+                onSelectReviewer?.(uid, handle);
+              }}
+            />
 
             {/* Full Forensic Charts (Ratings + Cadence + Venue/Category Mix) */}
             {timeline && <ReviewerAuditCharts timeline={timeline} mode="full" />}

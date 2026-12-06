@@ -1994,6 +1994,20 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                 onSelectReview={(entry) => {
                   if (entry.reviewId) onSelectVideo(entry.reviewId);
                 }}
+                onSelectBusiness={(bizId) => {
+                  if (bizId && onOpenPlace) onOpenPlace(bizId);
+                }}
+                onSelectReviewer={(uid, handle) => {
+                  if (onOpenCreator) {
+                    onOpenCreator({
+                      id: uid,
+                      userId: uid,
+                      name: handle,
+                      handle,
+                      avatar: "",
+                    });
+                  }
+                }}
               />
             </div>
           )}
@@ -3081,6 +3095,20 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
         onInspectReviewProof={(rid) => openIntegrityProofDrawer(rid)}
         onSelectReview={(entry) => {
           if (entry.reviewId) onSelectVideo(entry.reviewId);
+        }}
+        onSelectBusiness={(bizId) => {
+          if (bizId && onOpenPlace) onOpenPlace(bizId);
+        }}
+        onSelectReviewer={(uid, handle) => {
+          if (onOpenCreator) {
+            onOpenCreator({
+              id: uid,
+              userId: uid,
+              name: handle,
+              handle,
+              avatar: "",
+            });
+          }
         }}
       />
 

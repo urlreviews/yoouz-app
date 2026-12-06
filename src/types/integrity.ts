@@ -115,6 +115,63 @@ export interface HandleHistoryRecord {
   changedAt: string;
 }
 
+export type IntegrityRuleCode =
+  | 'rule_a_synchronized_activity'
+  | 'rule_b_co_reviewer_ring'
+  | 'rule_c_impossible_travel'
+  | 'rule_d_review_bomb'
+  | 'rule_d_reciprocal_trading';
+
+export interface LiveNoticeEvidenceBusiness {
+  businessId: string;
+  businessName: string;
+  city?: string | null;
+  country?: string | null;
+  category?: string | null;
+  sharedCount?: number;
+}
+
+export interface LiveNoticeEvidenceReviewer {
+  userId: string;
+  handle: string;
+  rating?: number;
+  homeLocation?: string | null;
+  reviewCount?: number;
+  passkeyVerified?: boolean;
+}
+
+export interface LiveIntegrityNotice {
+  id: string;
+  ruleCode: IntegrityRuleCode;
+  severity: 'warning' | 'alert';
+  title: string;
+  summary: string;
+  windowLabel: string;
+  evidenceBusinesses: LiveNoticeEvidenceBusiness[];
+  evidenceReviewers: LiveNoticeEvidenceReviewer[];
+  evidenceReviewIds?: string[];
+}
+
+export interface BusinessLocationSpreadItem {
+  label: string;
+  count: number;
+  isLocal: boolean;
+}
+
+export interface BusinessReviewerLocationSpread {
+  localCount: number;
+  outOfRegionCount: number;
+  unverifiedHomeCount: number;
+  topHomeLocations: BusinessLocationSpreadItem[];
+}
+
+export interface BusinessVelocityStats {
+  last24h: number;
+  last7d: number;
+  last30d: number;
+  avgRatingAll: number;
+}
+
 export interface CoReviewerClusterStatus {
   detected: boolean;
   overlappingAccountCount: number;
@@ -127,17 +184,27 @@ export interface CoReviewerClusterStatus {
 
 export interface BusinessIntegritySummary {
   businessId: string;
+  businessName?: string | null;
+  venueCity?: string | null;
+  venueCountry?: string | null;
+  venueMode?: VenueMode;
   activeAlertType: IntegrityFlagType | null;
   countedReviewCount: number;
   excludedReviewCount: number;
   flaggedSoftCount: number;
   isolatedAvgRating: number;
   totalReviewCount: number;
+  passkeyVerifiedCount?: number;
+  passkeyVerifiedPct?: number;
+  velocityStats?: BusinessVelocityStats;
+  reviewerLocationSpread?: BusinessReviewerLocationSpread;
   burstSummary: VelocityBurstProof | null;
   overlapSummary: ReviewerRingProof | null;
   clusterStatus?: CoReviewerClusterStatus;
+  liveNotices?: LiveIntegrityNotice[];
   hasSixtyMinuteSpike?: boolean;
   activitySeries?: BusinessActivityPoint[];
+  checkedAt?: string;
   updatedAt: string;
 }
 
@@ -209,6 +276,8 @@ export interface UserIntegrityTimelineResponse {
   topLocations: UserTimelineLocationCount[];
   entries: UserTimelineEntry[];
   clusterStatus: CoReviewerClusterStatus;
+  liveNotices: LiveIntegrityNotice[];
   handleHistory: HandleHistoryRecord[];
   originalHandle: string | null;
+  checkedAt?: string;
 }

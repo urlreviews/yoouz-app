@@ -5,13 +5,12 @@ import {
   Clock,
   ArrowDown,
   Globe2,
-  ShieldCheck,
   AlertTriangle,
-  Users,
 } from "lucide-react";
 import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
 import { IntegrityBadgePill } from "./IntegrityBadgePill";
 import { ReviewerAuditCharts } from "./ReviewerAuditCharts";
+import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
 
 interface UserActivityTimelineProps {
   timeline: UserIntegrityTimelineResponse | null;
@@ -20,6 +19,8 @@ interface UserActivityTimelineProps {
   onExpandFullView?: () => void;
   onInspectReviewProof: (reviewId: string) => void;
   onSelectReview?: (entry: UserTimelineEntry) => void;
+  onSelectBusiness?: (businessId: string, businessName?: string) => void;
+  onSelectReviewer?: (userId: string, handle: string) => void;
 }
 
 function formatExactTime(iso: string): { local: string; utc: string } {
@@ -57,6 +58,8 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
   onExpandFullView,
   onInspectReviewProof,
   onSelectReview,
+  onSelectBusiness,
+  onSelectReviewer,
 }) => {
   const [selectedLocation, setSelectedLocation] = useState<string>("all");
 
@@ -99,6 +102,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
   }
 
   const cluster = timeline.clusterStatus;
+  const liveNotices = timeline.liveNotices || [];
 
   return (
     <div className="space-y-4">
@@ -113,26 +117,14 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
         </div>
       ) : (
         <>
-          {/* Co-Reviewer Cluster Transparency Status */}
-          {cluster?.detected ? (
-            <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 space-y-1">
-              <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                <span>Coordinated Activity Detected · Shared Reviewer Cluster</span>
-              </div>
-              <p className="text-[11px] text-amber-200/85 leading-relaxed">
-                {cluster.summaryText}
-              </p>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 px-3.5 py-2 text-[11px] text-zinc-400">
-              <span className="inline-flex items-center gap-1.5 text-zinc-300">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>No coordinated cluster detected</span>
-              </span>
-              <span className="text-[10px] text-zinc-500">Public audit</span>
-            </div>
-          )}
+          {/* Live BunnyDB Rules A-D Transparency Status & Clickable Evidence */}
+          <LiveIntegrityNoticesPanel
+            notices={liveNotices}
+            clusterStatus={cluster}
+            compact
+            onSelectBusiness={onSelectBusiness}
+            onSelectReviewer={onSelectReviewer}
+          />
 
           {/* Compact Segmented Forensic Profile Charts (Ratings | Cadence | Mix) + Desktop Full View Trigger */}
           <ReviewerAuditCharts

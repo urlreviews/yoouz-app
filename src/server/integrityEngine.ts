@@ -3,6 +3,8 @@ import type { Client } from "@libsql/client";
 import type {
   BusinessActivityPoint,
   BusinessIntegritySummary,
+  BusinessLocationSpreadItem,
+  BusinessReviewerLocationSpread,
   CoReviewerClusterStatus,
   EntityType,
   HandleHistoryRecord,
@@ -12,6 +14,9 @@ import type {
   IntegrityProofPayload,
   IntegritySeverity,
   IntegrityStatus,
+  LiveIntegrityNotice,
+  LiveNoticeEvidenceBusiness,
+  LiveNoticeEvidenceReviewer,
   ReviewIntegrityFlag,
   ReviewerRingProof,
   TimelineDistanceConnector,
@@ -300,14 +305,14 @@ async function fetchPlaceMetaMap(
   db: Client,
   placeIds: string[]
 ): Promise<Map<string, PlaceMetaRow>> {
-  const uniqueIds = Array.from(new Set(placeIds.filter(Boolean)));
+  const uniqueIds = Array.from(new Set(placeIds.map((p) => String(p || "").trim()).filter(Boolean)));
   const map = new Map<string, PlaceMetaRow>();
   if (uniqueIds.length === 0) return map;
 
-  const placeholders = uniqueIds.map(() => "?").join(",");
+  const placeholders = uniqueIds.map(() => "LOWER(?)").join(",");
   const rs = await db.execute({
     sql: `SELECT id, name, category, city, country, latitude, longitude, entity_type, brandDomain, data
-          FROM places WHERE id IN (${placeholders})`,
+          FROM places WHERE LOWER(id) IN (${placeholders})`,
     args: uniqueIds,
   });
 
@@ -333,7 +338,7 @@ async function fetchPlaceMetaMap(
       longitude: lng,
       brandDomain,
     });
-    map.set(String(row.id), {
+    const entry: PlaceMetaRow = {
       id: String(row.id),
       name: String(row.name || parsedData?.name || "Business"),
       entityType,
@@ -343,7 +348,9 @@ async function fetchPlaceMetaMap(
       country: row.country || parsedData?.country || null,
       category: row.category || parsedData?.category || null,
       brandDomain,
-    });
+    };
+    map.set(entry.id, entry);
+    map.set(entry.id.toLowerCase(), entry);
   }
   return map;
 }
@@ -564,16 +571,15 @@ export function evaluateImpossibleTravelPair(params: {
   const distanceMiles = distanceKm * KM_TO_MILES;
   const impliedSpeedKmh = distanceKm / (elapsedMinutes / 60);
 
-  const isExclude =
-    (distanceKm > 800 && elapsedMinutes < 120) ||
-    (distanceKm > 300 && elapsedMinutes < 120) ||
-    (distanceKm > 1000 && elapsedMinutes < 360) ||
-    (distanceKm > 100 && impliedSpeedKmh > 900);
+  // Rule C: Impossible physical travel speed strictly requires > 500 km at > 900 km/h
+  // (ignores online and Location unverified reviews; never falsely flags realistic flights).
+  const isExclude = distanceKm > 500 && impliedSpeedKmh > 900;
 
   const isWarning =
     !isExclude &&
-    ((distanceKm > 150 && elapsedMinutes < 60) ||
-      (distanceKm > 80 && impliedSpeedKmh > 250));
+    distanceKm > 500 &&
+    elapsedMinutes < 120 &&
+    impliedSpeedKmh > 650;
 
   if (!isExclude && !isWarning) return null;
 
@@ -784,16 +790,613 @@ async function recalculateReviewIntegrityStatus(
   return { reviewId, integrityStatus, integrityRiskScore: riskScore };
 }
 
+interface UserAuditMeta {
+  userId: string;
+  handle: string;
+  homeCity: string | null;
+  homeCountry: string | null;
+  passkeyVerified: boolean;
+  createdAtMs: number | null;
+  totalReviewsCount: number;
+}
+
+function normalizeCountryAlias(raw?: string | null): string {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return "";
+  if (s === "us" || s === "usa" || s === "u.s." || s === "u.s.a." || s === "united states of america") {
+    return "united states";
+  }
+  if (s === "uk" || s === "u.k." || s === "great britain" || s === "england") {
+    return "united kingdom";
+  }
+  if (s === "uae" || s === "u.a.e.") return "united arab emirates";
+  return s;
+}
+
+function formatHomeLocation(city?: string | null, country?: string | null): string | null {
+  const parts = [String(city || "").trim(), String(country || "").trim()].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+function classifyRegionMatch(
+  userHomeCity?: string | null,
+  userHomeCountry?: string | null,
+  venueCity?: string | null,
+  venueCountry?: string | null
+): "local" | "out_of_region" | "unknown" {
+  const uCity = String(userHomeCity || "").trim().toLowerCase();
+  const uCountry = normalizeCountryAlias(userHomeCountry);
+  const vCity = String(venueCity || "").trim().toLowerCase();
+  const vCountry = normalizeCountryAlias(venueCountry);
+
+  if ((!uCity && !uCountry) || (!vCity && !vCountry)) {
+    return "unknown";
+  }
+  if (uCountry && vCountry && uCountry !== vCountry) {
+    return "out_of_region";
+  }
+  if (uCity && vCity) {
+    if (uCity === vCity || uCity.includes(vCity) || vCity.includes(uCity)) {
+      return "local";
+    }
+    return "out_of_region";
+  }
+  if (uCountry && vCountry && uCountry === vCountry) {
+    return "local";
+  }
+  return "unknown";
+}
+
 /**
- * Checks BunnyDB for synchronized Co-Reviewer Overlap Clusters ("Same People, Same Businesses, Same Time"):
- * - Condition 1 (Synchronized 72h Cluster): >= 3 distinct accounts reviewed >= 2 of the same businesses within 72 hours.
- * - Condition 2 (Multi-Business Overlap): >= 3 distinct accounts reviewed >= 3 of the same physical businesses within 90 days.
+ * Live parameterized BunnyDB lookup of user home location, Passkey verification status,
+ * account age, and total prior review count. Never exposes email addresses.
  */
-export async function detectCoReviewerClusterForUser(
+async function fetchUserAuditMetaMap(
   db: Client,
-  userId: string
-): Promise<CoReviewerClusterStatus> {
-  const cleanResult: CoReviewerClusterStatus = {
+  userIds: string[]
+): Promise<Map<string, UserAuditMeta>> {
+  const uniqueIds = Array.from(new Set(userIds.map((u) => String(u || "").trim()).filter(Boolean))).slice(0, 120);
+  const map = new Map<string, UserAuditMeta>();
+  if (uniqueIds.length === 0) return map;
+
+  const placeholders = uniqueIds.map(() => "?").join(",");
+  const lowerPlaceholders = uniqueIds.map(() => "LOWER(?)").join(",");
+
+  try {
+    const [usersRs, countsRs] = await Promise.all([
+      db.execute({
+        sql: `SELECT id, name, home_city, home_country, createdAt, data
+              FROM users
+              WHERE id IN (${placeholders}) OR LOWER(name) IN (${lowerPlaceholders})`,
+        args: [...uniqueIds, ...uniqueIds],
+      }),
+      db.execute({
+        sql: `SELECT userId, COUNT(*) AS cnt
+              FROM videoReviews
+              WHERE userId IN (${placeholders})
+              GROUP BY userId`,
+        args: uniqueIds,
+      }),
+    ]);
+
+    const reviewCountMap = new Map<string, number>();
+    for (const cRow of countsRs.rows as any[]) {
+      reviewCountMap.set(String(cRow.userId || "").trim().toLowerCase(), Number(cRow.cnt || 0));
+    }
+
+    for (const row of usersRs.rows as any[]) {
+      const uid = String(row.id || "").trim();
+      const parsed = safeParseJson<any>(row.data);
+      const homeCity =
+        String(row.home_city || parsed?.homeCity || parsed?.home_city || parsed?.city || "").trim() || null;
+      const homeCountry =
+        String(row.home_country || parsed?.homeCountry || parsed?.home_country || parsed?.country || "").trim() || null;
+      const passkeyVerified = Boolean(parsed?.passkeyProtected || parsed?.isVerified);
+      const createdRaw = row.createdAt || parsed?.createdAt || null;
+      const createdAtMs = createdRaw ? parseTimestampMs(String(createdRaw), null) : null;
+      const handle = sanitizePublicHandle(row.name || parsed?.name || parsed?.handle, uid);
+      const totalReviewsCount = reviewCountMap.get(uid.toLowerCase()) || 0;
+
+      const meta: UserAuditMeta = {
+        userId: uid,
+        handle,
+        homeCity,
+        homeCountry,
+        passkeyVerified,
+        createdAtMs,
+        totalReviewsCount,
+      };
+      map.set(uid, meta);
+      map.set(uid.toLowerCase(), meta);
+      if (row.name) {
+        map.set(String(row.name).trim().toLowerCase(), meta);
+      }
+    }
+
+    // Ensure every queried userId at least carries its live review count
+    for (const uid of uniqueIds) {
+      if (!map.has(uid) && !map.has(uid.toLowerCase())) {
+        const meta: UserAuditMeta = {
+          userId: uid,
+          handle: sanitizePublicHandle(null, uid),
+          homeCity: null,
+          homeCountry: null,
+          passkeyVerified: false,
+          createdAtMs: null,
+          totalReviewsCount: reviewCountMap.get(uid.toLowerCase()) || 0,
+        };
+        map.set(uid, meta);
+        map.set(uid.toLowerCase(), meta);
+      }
+    }
+  } catch {}
+
+  return map;
+}
+
+interface ParsedBusinessReviewRow {
+  id: string;
+  userId: string;
+  handle: string;
+  businessId: string;
+  businessName: string;
+  rating: number;
+  ms: number;
+  integrityStatus: IntegrityStatus;
+}
+
+/**
+ * RULE A — Same-Day Synchronized Business Activity (Live BunnyDB check):
+ * Triggers a `Synchronized Activity Notice` when >= 3 distinct accounts post the
+ * exact same star rating (especially 5★ boosts or 1★ bombs) for the SAME business
+ * within a 24-hour window, highlighting mismatched home cities/countries or low prior activity.
+ */
+function evaluateRuleASynchronizedActivity(
+  businessId: string,
+  businessName: string,
+  venueCity: string | null,
+  venueCountry: string | null,
+  venueCategory: string | null,
+  reviews: ParsedBusinessReviewRow[],
+  userMetaMap: Map<string, UserAuditMeta>
+): LiveIntegrityNotice | null {
+  if (reviews.length < 3) return null;
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  // Prioritize extreme ratings (5★, 1★) then 4★/2★/3★
+  const ratingOrder = [5, 1, 4, 2, 3];
+  let bestWindow: {
+    rating: number;
+    entries: ParsedBusinessReviewRow[];
+    outOfRegionCount: number;
+    lowActivityCount: number;
+  } | null = null;
+
+  for (const star of ratingOrder) {
+    const byStar = reviews
+      .filter((r) => r.rating === star && r.userId)
+      .sort((a, b) => a.ms - b.ms);
+    if (byStar.length < 3) continue;
+
+    for (let i = 0; i < byStar.length; i++) {
+      const seenUsers = new Map<string, ParsedBusinessReviewRow>();
+      for (let j = i; j < byStar.length; j++) {
+        if (byStar[j].ms - byStar[i].ms > dayMs) break;
+        const uKey = byStar[j].userId.toLowerCase();
+        if (!seenUsers.has(uKey)) seenUsers.set(uKey, byStar[j]);
+      }
+
+      if (seenUsers.size >= 3) {
+        const entries = Array.from(seenUsers.values());
+        let outOfRegionCount = 0;
+        let lowActivityCount = 0;
+        for (const e of entries) {
+          const meta = userMetaMap.get(e.userId) || userMetaMap.get(e.userId.toLowerCase());
+          if (meta) {
+            if (classifyRegionMatch(meta.homeCity, meta.homeCountry, venueCity, venueCountry) === "out_of_region") {
+              outOfRegionCount++;
+            }
+            if (meta.totalReviewsCount <= 2) {
+              lowActivityCount++;
+            }
+          }
+        }
+        if (
+          !bestWindow ||
+          entries.length > bestWindow.entries.length ||
+          (entries.length === bestWindow.entries.length &&
+            outOfRegionCount + lowActivityCount > bestWindow.outOfRegionCount + bestWindow.lowActivityCount)
+        ) {
+          bestWindow = { rating: star, entries, outOfRegionCount, lowActivityCount };
+        }
+      }
+    }
+  }
+
+  if (!bestWindow) return null;
+
+  const isExtreme = bestWindow.rating === 5 || bestWindow.rating === 1;
+  const qualifiers: string[] = [];
+  if (bestWindow.outOfRegionCount > 0) {
+    qualifiers.push(`${bestWindow.outOfRegionCount} out-of-region`);
+  }
+  if (bestWindow.lowActivityCount > 0) {
+    qualifiers.push(`${bestWindow.lowActivityCount} low-activity`);
+  }
+  const qualifierSuffix = qualifiers.length > 0 ? ` (${qualifiers.join(", ")})` : "";
+
+  const severity: "warning" | "alert" =
+    isExtreme && (bestWindow.entries.length >= 4 || bestWindow.outOfRegionCount >= 2 || bestWindow.lowActivityCount >= 2)
+      ? "alert"
+      : "warning";
+
+  return {
+    id: `live_rule_a_${businessId}_${bestWindow.rating}`,
+    ruleCode: "rule_a_synchronized_activity",
+    severity,
+    title: "Synchronized Activity Notice",
+    summary: `Synchronized activity: ${bestWindow.entries.length} accounts posted matching ${bestWindow.rating}★ ratings for ${businessName} within 24h${qualifierSuffix}.`,
+    windowLabel: "24h window",
+    evidenceBusinesses: [
+      {
+        businessId,
+        businessName,
+        city: venueCity,
+        country: venueCountry,
+        category: venueCategory,
+        sharedCount: bestWindow.entries.length,
+      },
+    ],
+    evidenceReviewers: bestWindow.entries.slice(0, 12).map((e) => {
+      const meta = userMetaMap.get(e.userId) || userMetaMap.get(e.userId.toLowerCase());
+      return {
+        userId: e.userId,
+        handle: meta?.handle || e.handle,
+        rating: e.rating,
+        homeLocation: formatHomeLocation(meta?.homeCity, meta?.homeCountry),
+        reviewCount: meta?.totalReviewsCount,
+        passkeyVerified: meta?.passkeyVerified,
+      };
+    }),
+    evidenceReviewIds: bestWindow.entries.map((e) => e.id),
+  };
+}
+
+/**
+ * RULE D1 — Possible Review-Bomb Spike (Live BunnyDB check):
+ * Triggers when a business receives >= 3 distinct 1-star reviews within 24 hours
+ * from newly created/low-activity accounts (<= 14 days old or <= 2 total reviews)
+ * or out-of-region accounts.
+ */
+function evaluateRuleD1ReviewBomb(
+  businessId: string,
+  businessName: string,
+  venueCity: string | null,
+  venueCountry: string | null,
+  venueCategory: string | null,
+  reviews: ParsedBusinessReviewRow[],
+  userMetaMap: Map<string, UserAuditMeta>
+): LiveIntegrityNotice | null {
+  const oneStar = reviews.filter((r) => r.rating === 1 && r.userId).sort((a, b) => a.ms - b.ms);
+  if (oneStar.length < 3) return null;
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const fourteenDaysMs = 14 * dayMs;
+  let bestBomb: {
+    entries: ParsedBusinessReviewRow[];
+    newOrLowCount: number;
+    outOfRegionCount: number;
+  } | null = null;
+
+  for (let i = 0; i < oneStar.length; i++) {
+    const seenUsers = new Map<string, ParsedBusinessReviewRow>();
+    for (let j = i; j < oneStar.length; j++) {
+      if (oneStar[j].ms - oneStar[i].ms > dayMs) break;
+      const uKey = oneStar[j].userId.toLowerCase();
+      if (!seenUsers.has(uKey)) seenUsers.set(uKey, oneStar[j]);
+    }
+    if (seenUsers.size < 3) continue;
+
+    const entries = Array.from(seenUsers.values());
+    let newOrLowCount = 0;
+    let outOfRegionCount = 0;
+    for (const e of entries) {
+      const meta = userMetaMap.get(e.userId) || userMetaMap.get(e.userId.toLowerCase());
+      const isNewAccount =
+        meta?.createdAtMs != null && Math.abs(e.ms - meta.createdAtMs) <= fourteenDaysMs;
+      const isLowHistory = !meta || meta.totalReviewsCount <= 2;
+      if (isNewAccount || isLowHistory) newOrLowCount++;
+      if (meta && classifyRegionMatch(meta.homeCity, meta.homeCountry, venueCity, venueCountry) === "out_of_region") {
+        outOfRegionCount++;
+      }
+    }
+
+    if (newOrLowCount >= 2 || outOfRegionCount >= 2) {
+      if (!bestBomb || entries.length > bestBomb.entries.length) {
+        bestBomb = { entries, newOrLowCount, outOfRegionCount };
+      }
+    }
+  }
+
+  if (!bestBomb) return null;
+
+  const traits: string[] = [];
+  if (bestBomb.newOrLowCount > 0) traits.push(`${bestBomb.newOrLowCount} newly created/low-activity`);
+  if (bestBomb.outOfRegionCount > 0) traits.push(`${bestBomb.outOfRegionCount} out-of-region`);
+
+  return {
+    id: `live_rule_d1_bomb_${businessId}`,
+    ruleCode: "rule_d_review_bomb",
+    severity: "alert",
+    title: "Possible Review-Bomb Spike",
+    summary: `Possible review-bomb spike: ${bestBomb.entries.length} accounts posted 1★ reviews for ${businessName} within 24h (${traits.join(", ")}).`,
+    windowLabel: "24h window",
+    evidenceBusinesses: [
+      {
+        businessId,
+        businessName,
+        city: venueCity,
+        country: venueCountry,
+        category: venueCategory,
+        sharedCount: bestBomb.entries.length,
+      },
+    ],
+    evidenceReviewers: bestBomb.entries.slice(0, 12).map((e) => {
+      const meta = userMetaMap.get(e.userId) || userMetaMap.get(e.userId.toLowerCase());
+      return {
+        userId: e.userId,
+        handle: meta?.handle || e.handle,
+        rating: 1,
+        homeLocation: formatHomeLocation(meta?.homeCity, meta?.homeCountry),
+        reviewCount: meta?.totalReviewsCount,
+        passkeyVerified: meta?.passkeyVerified,
+      };
+    }),
+    evidenceReviewIds: bestBomb.entries.map((e) => e.id),
+  };
+}
+
+/**
+ * RULE D2 — Reciprocal Claimed-Business 5★ Review Trading (Live BunnyDB check):
+ * Resolves claimed business owners strictly server-side (never exposing personal emails)
+ * and flags when Owner A (Claimed Business A) leaves a 5★ review on Claimed Business B
+ * AND Owner B (Claimed Business B) leaves a 5★ review on Claimed Business A.
+ */
+async function detectLiveRuleD2ReciprocalTrading(
+  db: Client,
+  scope: { businessId?: string; userId?: string }
+): Promise<LiveIntegrityNotice[]> {
+  const notices: LiveIntegrityNotice[] = [];
+  try {
+    const [claimsRs, claimedPlacesRs, usersRs, fiveStarRs] = await Promise.all([
+      db.execute({
+        sql: `SELECT placeId, placeName, userEmail, status, data
+              FROM businessClaims
+              WHERE LOWER(COALESCE(status, '')) IN ('approved', 'verified', 'active', 'claimed')
+              LIMIT 500`,
+        args: [],
+      }),
+      db.execute({
+        sql: `SELECT id, name, city, country, category, data
+              FROM places
+              WHERE data LIKE '%"isClaimed":true%' OR data LIKE '%"claimedBy"%' OR data LIKE '%"ownerId"%'
+              LIMIT 500`,
+        args: [],
+      }),
+      db.execute({
+        sql: `SELECT id, email, name, home_city, home_country, data FROM users LIMIT 2000`,
+        args: [],
+      }),
+      db.execute({
+        sql: `SELECT id, placeId, placeName, userId, authorName, rating, createdAt, created_at_ms
+              FROM videoReviews
+              WHERE rating >= 5
+              LIMIT 2000`,
+        args: [],
+      }),
+    ]);
+
+    const emailToUser = new Map<string, { userId: string; handle: string; homeLocation: string | null }>();
+    const userIdToInfo = new Map<string, { userId: string; handle: string; homeLocation: string | null }>();
+    for (const u of usersRs.rows as any[]) {
+      const uid = String(u.id || "").trim();
+      if (!uid) continue;
+      const parsed = safeParseJson<any>(u.data);
+      const handle = sanitizePublicHandle(u.name || parsed?.name, uid);
+      const homeLocation = formatHomeLocation(
+        u.home_city || parsed?.homeCity || parsed?.city,
+        u.home_country || parsed?.homeCountry || parsed?.country
+      );
+      const info = { userId: uid, handle, homeLocation };
+      userIdToInfo.set(uid.toLowerCase(), info);
+      const em = String(u.email || parsed?.email || "").trim().toLowerCase();
+      if (em) emailToUser.set(em, info);
+    }
+
+    // Map businessId -> Set<ownerUserId> and ownerUserId -> Set<businessId>
+    const bizToOwners = new Map<string, Set<string>>();
+    const ownerToBizs = new Map<string, Set<string>>();
+    const bizInfo = new Map<string, { businessId: string; businessName: string; city: string | null; country: string | null; category: string | null }>();
+
+    const registerClaim = (
+      rawBizId: string,
+      rawBizName: string,
+      ownerUid: string,
+      city: string | null = null,
+      country: string | null = null,
+      category: string | null = null
+    ) => {
+      const bid = rawBizId.trim();
+      const uid = ownerUid.trim();
+      if (!bid || !uid) return;
+      const bidKey = bid.toLowerCase();
+      const uidKey = uid.toLowerCase();
+      if (!bizToOwners.has(bidKey)) bizToOwners.set(bidKey, new Set());
+      bizToOwners.get(bidKey)!.add(uidKey);
+      if (!ownerToBizs.has(uidKey)) ownerToBizs.set(uidKey, new Set());
+      ownerToBizs.get(uidKey)!.add(bidKey);
+      if (!bizInfo.has(bidKey)) {
+        bizInfo.set(bidKey, {
+          businessId: bid,
+          businessName: rawBizName || bid,
+          city,
+          country,
+          category,
+        });
+      }
+    };
+
+    for (const c of claimsRs.rows as any[]) {
+      const pid = String(c.placeId || "").trim();
+      const parsed = safeParseJson<any>(c.data);
+      const em = String(c.userEmail || parsed?.userEmail || parsed?.email || "").trim().toLowerCase();
+      const explicitUid = String(parsed?.userId || parsed?.ownerId || "").trim();
+      const resolvedUid = explicitUid || (em ? emailToUser.get(em)?.userId || "" : "");
+      if (pid && resolvedUid) {
+        registerClaim(pid, String(c.placeName || parsed?.placeName || pid), resolvedUid);
+      }
+    }
+
+    for (const p of claimedPlacesRs.rows as any[]) {
+      const pid = String(p.id || "").trim();
+      const parsed = safeParseJson<any>(p.data);
+      if (!pid || !parsed) continue;
+      const em = String(parsed.ownerEmail || parsed.claimedByEmail || parsed.claimedBy || "").trim().toLowerCase();
+      const explicitUid = String(parsed.ownerId || parsed.ownerUserId || parsed.claimedByUserId || "").trim();
+      const resolvedUid = explicitUid || (em.includes("@") ? emailToUser.get(em)?.userId || "" : "");
+      if (resolvedUid) {
+        registerClaim(
+          pid,
+          String(p.name || parsed.name || pid),
+          resolvedUid,
+          p.city || parsed.city || null,
+          p.country || parsed.country || null,
+          p.category || parsed.category || null
+        );
+      }
+    }
+
+    if (bizToOwners.size < 2) return [];
+
+    // Index 5-star reviews by ownerKey -> Set<targetBizKey>
+    const fiveStarMap = new Map<string, Map<string, { reviewId: string; businessName: string }>>();
+    for (const r of fiveStarRs.rows as any[]) {
+      const uid = String(r.userId || "").trim().toLowerCase();
+      const pid = String(r.placeId || "").trim().toLowerCase();
+      if (!uid || !pid || !ownerToBizs.has(uid) || !bizToOwners.has(pid)) continue;
+      // Ignore self-review of own claimed business for reciprocal check
+      if (ownerToBizs.get(uid)!.has(pid)) continue;
+      if (!fiveStarMap.has(uid)) fiveStarMap.set(uid, new Map());
+      fiveStarMap.get(uid)!.set(pid, {
+        reviewId: String(r.id),
+        businessName: String(r.placeName || pid),
+      });
+    }
+
+    const emittedPairs = new Set<string>();
+    const targetBizKey = scope.businessId ? scope.businessId.trim().toLowerCase() : null;
+    const targetUserKey = scope.userId ? scope.userId.trim().toLowerCase() : null;
+
+    for (const [ownerA, reviewedBizMapA] of fiveStarMap.entries()) {
+      const ownedByA = ownerToBizs.get(ownerA);
+      if (!ownedByA) continue;
+      for (const [bizB, revAtoB] of reviewedBizMapA.entries()) {
+        const ownersOfB = bizToOwners.get(bizB);
+        if (!ownersOfB) continue;
+        for (const ownerB of ownersOfB) {
+          if (ownerB === ownerA) continue;
+          const reviewedBizMapB = fiveStarMap.get(ownerB);
+          if (!reviewedBizMapB) continue;
+          for (const bizA of ownedByA) {
+            const revBtoA = reviewedBizMapB.get(bizA);
+            if (!revBtoA) continue;
+
+            if (targetBizKey && bizA !== targetBizKey && bizB !== targetBizKey) continue;
+            if (targetUserKey && ownerA !== targetUserKey && ownerB !== targetUserKey) continue;
+
+            const pairKey = [bizA, bizB].sort().join("::");
+            if (emittedPairs.has(pairKey)) continue;
+            emittedPairs.add(pairKey);
+
+            const infoA = bizInfo.get(bizA);
+            const infoB = bizInfo.get(bizB);
+            const userA = userIdToInfo.get(ownerA) || {
+              userId: ownerA,
+              handle: sanitizePublicHandle(null, ownerA),
+              homeLocation: null,
+            };
+            const userB = userIdToInfo.get(ownerB) || {
+              userId: ownerB,
+              handle: sanitizePublicHandle(null, ownerB),
+              homeLocation: null,
+            };
+
+            const nameA = infoA?.businessName || revBtoA.businessName || bizA;
+            const nameB = infoB?.businessName || revAtoB.businessName || bizB;
+
+            notices.push({
+              id: `live_rule_d2_recip_${pairKey}`,
+              ruleCode: "rule_d_reciprocal_trading",
+              severity: "warning",
+              title: "Reciprocal Review Notice",
+              summary: `Reciprocal 5★ exchange: accounts connected to claimed businesses ${nameA} and ${nameB} left matching 5★ reviews for each other.`,
+              windowLabel: "Claimed-owner cross-check",
+              evidenceBusinesses: [
+                {
+                  businessId: infoA?.businessId || bizA,
+                  businessName: nameA,
+                  city: infoA?.city || null,
+                  country: infoA?.country || null,
+                  category: infoA?.category || null,
+                },
+                {
+                  businessId: infoB?.businessId || bizB,
+                  businessName: nameB,
+                  city: infoB?.city || null,
+                  country: infoB?.country || null,
+                  category: infoB?.category || null,
+                },
+              ],
+              evidenceReviewers: [
+                {
+                  userId: userA.userId,
+                  handle: userA.handle,
+                  rating: 5,
+                  homeLocation: userA.homeLocation,
+                },
+                {
+                  userId: userB.userId,
+                  handle: userB.handle,
+                  rating: 5,
+                  homeLocation: userB.homeLocation,
+                },
+              ],
+              evidenceReviewIds: [revAtoB.reviewId, revBtoA.reviewId],
+            });
+          }
+        }
+      }
+    }
+  } catch {}
+
+  return notices;
+}
+
+/**
+ * RULE B — Cross-Location Co-Reviewer Ring Overlap (Live BunnyDB check):
+ * Fake Review Watch Signature Pattern:
+ * Triggers a `Shared Reviewer Cluster` flag when >= 3 distinct accounts have reviewed
+ * >= 2 of the exact same businesses within a 30-day window (or 72-hour tight burst),
+ * highlighting cross-city, cross-country, or multi-industry overlap.
+ */
+async function detectLiveRuleBCoReviewerCluster(
+  db: Client,
+  params: { targetUserIds?: string[]; targetBusinessId?: string }
+): Promise<{
+  clusterStatus: CoReviewerClusterStatus;
+  notice: LiveIntegrityNotice | null;
+}> {
+  const cleanCluster: CoReviewerClusterStatus = {
     detected: false,
     overlappingAccountCount: 0,
     sharedBusinessCount: 0,
@@ -802,146 +1405,316 @@ export async function detectCoReviewerClusterForUser(
     overlappingReviewers: [],
     summaryText: "No coordinated cluster detected",
   };
-  if (!userId) return cleanResult;
 
   try {
-    // 1. Check cached reviewer_ring_overlap flags first for instant O(1) read
-    const cachedRs = await db.execute({
-      sql: `SELECT proof_json FROM review_integrity_flags
-            WHERE user_id = ? AND flag_type = 'reviewer_ring_overlap'
-            ORDER BY created_at DESC LIMIT 1`,
-      args: [userId],
+    let candidateReviews: Array<{
+      id: string;
+      userId: string;
+      handle: string;
+      placeId: string;
+      placeName: string;
+      rating: number;
+      ms: number;
+    }> = [];
+
+    if (params.targetBusinessId) {
+      const bizId = params.targetBusinessId.trim();
+      const bizRevRs = await db.execute({
+        sql: `SELECT userId FROM videoReviews WHERE LOWER(placeId) = LOWER(?) LIMIT 200`,
+        args: [bizId],
+      });
+      const reviewerIds = Array.from(
+        new Set((bizRevRs.rows as any[]).map((r) => String(r.userId || "").trim()).filter(Boolean))
+      ).slice(0, 80);
+      if (reviewerIds.length < 3) return { clusterStatus: cleanCluster, notice: null };
+
+      const ph = reviewerIds.map(() => "?").join(",");
+      const allByReviewersRs = await db.execute({
+        sql: `SELECT id, userId, authorName, placeId, placeName, rating, createdAt, created_at_ms
+              FROM videoReviews
+              WHERE userId IN (${ph})
+              LIMIT 1000`,
+        args: reviewerIds,
+      });
+      candidateReviews = (allByReviewersRs.rows as any[])
+        .map((r) => ({
+          id: String(r.id || ""),
+          userId: String(r.userId || "").trim(),
+          handle: sanitizePublicHandle(r.authorName, r.userId),
+          placeId: String(r.placeId || "").trim(),
+          placeName: String(r.placeName || r.placeId || "Business"),
+          rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+          ms: parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null),
+        }))
+        .filter((r) => Boolean(r.userId && r.placeId));
+    } else if (params.targetUserIds && params.targetUserIds.length > 0) {
+      const cleanUids = Array.from(new Set(params.targetUserIds.map((u) => u.trim()).filter(Boolean)));
+      const whereParts = cleanUids.map(() => "LOWER(userId) = LOWER(?) OR LOWER(authorName) = LOWER(?)").join(" OR ");
+      const userRevsRs = await db.execute({
+        sql: `SELECT placeId FROM videoReviews WHERE ${whereParts} LIMIT 120`,
+        args: cleanUids.flatMap((u) => [u, u]),
+      });
+      const userPlaceIds = Array.from(
+        new Set((userRevsRs.rows as any[]).map((r) => String(r.placeId || "").trim()).filter(Boolean))
+      );
+      if (userPlaceIds.length < 2) return { clusterStatus: cleanCluster, notice: null };
+
+      const ph = userPlaceIds.map(() => "LOWER(?)").join(",");
+      const peerRs = await db.execute({
+        sql: `SELECT id, userId, authorName, placeId, placeName, rating, createdAt, created_at_ms
+              FROM videoReviews
+              WHERE LOWER(placeId) IN (${ph})
+              LIMIT 1200`,
+        args: userPlaceIds,
+      });
+      candidateReviews = (peerRs.rows as any[])
+        .map((r) => ({
+          id: String(r.id || ""),
+          userId: String(r.userId || "").trim(),
+          handle: sanitizePublicHandle(r.authorName, r.userId),
+          placeId: String(r.placeId || "").trim(),
+          placeName: String(r.placeName || r.placeId || "Business"),
+          rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+          ms: parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null),
+        }))
+        .filter((r) => Boolean(r.userId && r.placeId));
+    }
+
+    if (candidateReviews.length < 6) return { clusterStatus: cleanCluster, notice: null };
+
+    const allPlaceIds = Array.from(new Set(candidateReviews.map((r) => r.placeId)));
+    const placeMap = await fetchPlaceMetaMap(db, allPlaceIds);
+
+    // Filter out global retail/tech brand domains (Nike, Amazon, etc.) unless they are explicit physical venues
+    const eligibleReviews = candidateReviews.filter((r) => {
+      const pm = placeMap.get(r.placeId);
+      if (isGlobalBrandDomain(r.placeId, pm?.brandDomain)) return false;
+      return true;
     });
-    if (cachedRs.rows.length > 0) {
-      const proof = safeParseJson<ReviewerRingProof>((cachedRs.rows[0] as any).proof_json);
-      if (proof && proof.overlappingReviewerCount >= 3) {
-        return {
-          detected: true,
-          overlappingAccountCount: proof.overlappingReviewerCount,
-          sharedBusinessCount: proof.sharedBusinessCount,
-          windowHours: proof.windowDays <= 3 ? 72 : proof.windowDays * 24,
-          sharedBusinesses: proof.sharedBusinesses,
-          overlappingReviewers: proof.overlappingReviewers,
-          summaryText: proof.summaryText,
-        };
+
+    // Build business -> user -> earliest/latest timestamps & handles
+    const bizToUsers = new Map<string, Map<string, { ms: number; id: string; rating: number }>>();
+    const userHandles = new Map<string, string>();
+    const bizNames = new Map<string, string>();
+
+    for (const r of eligibleReviews) {
+      const pid = r.placeId;
+      const uid = r.userId;
+      userHandles.set(uid, r.handle);
+      bizNames.set(pid, placeMap.get(pid)?.name || r.placeName);
+      if (!bizToUsers.has(pid)) bizToUsers.set(pid, new Map());
+      if (!bizToUsers.get(pid)!.has(uid)) {
+        bizToUsers.get(pid)!.set(uid, { ms: r.ms, id: r.id, rating: r.rating });
       }
     }
 
-    // 2. Live BunnyDB 72h / 90d synchronized overlap query
-    const userRevsRs = await db.execute({
-      sql: `SELECT placeId, placeName, createdAt, created_at_ms
-            FROM videoReviews WHERE userId = ? LIMIT 80`,
-      args: [userId],
-    });
-    if (userRevsRs.rows.length < 2) return cleanResult;
+    // Evaluate tight 72h burst first, then 30-day window:
+    // Require >= 3 distinct accounts sharing >= 2 identical businesses within the window.
+    const evalWindow = (windowMs: number, windowLabel: string, windowHours: number) => {
+      // Find candidate businesses that have >= 3 distinct reviewers within windowMs of each other
+      const qualifiedBizUserSets = new Map<string, Set<string>>();
+      const bizMaxSpanMs = new Map<string, number>();
 
-    const userPlaceIds = Array.from(
-      new Set((userRevsRs.rows as any[]).map((r) => String(r.placeId || "")).filter(Boolean))
-    );
-    if (userPlaceIds.length < 2) return cleanResult;
-
-    const placeholders = userPlaceIds.map(() => "?").join(",");
-    const peerRs = await db.execute({
-      sql: `SELECT id, userId, authorName, placeId, placeName, createdAt, created_at_ms
-            FROM videoReviews WHERE placeId IN (${placeholders})`,
-      args: userPlaceIds,
-    });
-
-    const userBizTime = new Map<string, number>();
-    for (const r of userRevsRs.rows as any[]) {
-      const pid = String(r.placeId || "");
-      const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
-      if (pid) userBizTime.set(pid, ms);
-    }
-
-    const window72hMs = 72 * 60 * 60 * 1000;
-    const peerSyncBizMap = new Map<string, Set<string>>();
-    const peerAnyBizMap = new Map<string, Set<string>>();
-    const peerHandleMap = new Map<string, string>();
-    const bizNameMap = new Map<string, string>();
-
-    for (const r of peerRs.rows as any[]) {
-      const uid = String(r.userId || "").trim();
-      const pid = String(r.placeId || "").trim();
-      if (!uid || !pid) continue;
-      bizNameMap.set(pid, String(r.placeName || pid));
-      if (!peerHandleMap.has(uid)) peerHandleMap.set(uid, sanitizePublicHandle(r.authorName, uid));
-
-      if (!peerAnyBizMap.has(uid)) peerAnyBizMap.set(uid, new Set());
-      peerAnyBizMap.get(uid)!.add(pid);
-
-      const uMs = userBizTime.get(pid);
-      const pMs = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
-      if (uMs && Math.abs(pMs - uMs) <= window72hMs) {
-        if (!peerSyncBizMap.has(uid)) peerSyncBizMap.set(uid, new Set());
-        peerSyncBizMap.get(uid)!.add(pid);
-      }
-    }
-
-    // Condition 1: >= 3 accounts (including target) share >= 2 businesses within 72 hours
-    const syncMembers = Array.from(peerSyncBizMap.entries()).filter(([, set]) => set.size >= 2);
-    if (syncMembers.length >= 3) {
-      const sharedBizCounts = new Map<string, number>();
-      for (const [, bizSet] of syncMembers) {
-        for (const pid of bizSet) {
-          sharedBizCounts.set(pid, (sharedBizCounts.get(pid) || 0) + 1);
+      for (const [pid, userMap] of bizToUsers.entries()) {
+        if (userMap.size < 3) continue;
+        const entries = Array.from(userMap.entries()).sort((a, b) => a[1].ms - b[1].ms);
+        let bestUsers: Set<string> | null = null;
+        let bestSpan = windowMs;
+        for (let i = 0; i < entries.length; i++) {
+          const group = new Set<string>();
+          let maxMs = entries[i][1].ms;
+          for (let j = i; j < entries.length; j++) {
+            if (entries[j][1].ms - entries[i][1].ms > windowMs) break;
+            group.add(entries[j][0]);
+            maxMs = entries[j][1].ms;
+          }
+          if (group.size >= 3 && (!bestUsers || group.size > bestUsers.size)) {
+            bestUsers = group;
+            bestSpan = Math.max(0, maxMs - entries[i][1].ms);
+          }
+        }
+        if (bestUsers) {
+          qualifiedBizUserSets.set(pid, bestUsers);
+          bizMaxSpanMs.set(pid, bestSpan);
         }
       }
-      const qualifiedBiz = Array.from(sharedBizCounts.entries()).filter(([, c]) => c >= 3);
-      if (qualifiedBiz.length >= 2) {
-        return {
-          detected: true,
-          overlappingAccountCount: syncMembers.length,
-          sharedBusinessCount: qualifiedBiz.length,
-          windowHours: 72,
-          sharedBusinesses: qualifiedBiz.map(([pid, count]) => ({
-            businessId: pid,
-            businessName: bizNameMap.get(pid) || pid,
-            sharedReviewerCount: count,
-          })),
-          overlappingReviewers: syncMembers.map(([uid, bizSet]) => ({
-            userId: uid,
-            handle: peerHandleMap.get(uid) || sanitizePublicHandle(null, uid),
-            reviewCountInCluster: bizSet.size,
-          })),
-          summaryText: `${syncMembers.length} accounts reviewed ${qualifiedBiz.length} of the same businesses within a 72-hour window.`,
-        };
-      }
-    }
 
-    // Condition 2: >= 3 accounts share >= 3 businesses overall
-    const broadMembers = Array.from(peerAnyBizMap.entries()).filter(([, set]) => set.size >= 3);
-    if (broadMembers.length >= 3) {
-      const sharedBizCounts = new Map<string, number>();
-      for (const [, bizSet] of broadMembers) {
-        for (const pid of bizSet) {
-          sharedBizCounts.set(pid, (sharedBizCounts.get(pid) || 0) + 1);
+      if (qualifiedBizUserSets.size < 2) return null;
+
+      // Iteratively prune to the core overlapping cluster:
+      // every business in the cluster has >= 3 cluster users AND every user in the cluster reviewed >= 2 cluster businesses
+      let activeBiz = new Set(qualifiedBizUserSets.keys());
+      let activeUsers = new Set<string>();
+      for (const uSet of qualifiedBizUserSets.values()) {
+        for (const u of uSet) activeUsers.add(u);
+      }
+
+      for (let iter = 0; iter < 5; iter++) {
+        const nextUsers = new Set<string>();
+        for (const u of activeUsers) {
+          let cnt = 0;
+          for (const b of activeBiz) {
+            if (qualifiedBizUserSets.get(b)?.has(u)) cnt++;
+          }
+          if (cnt >= 2) nextUsers.add(u);
         }
+        const nextBiz = new Set<string>();
+        for (const b of activeBiz) {
+          let cnt = 0;
+          for (const u of nextUsers) {
+            if (qualifiedBizUserSets.get(b)?.has(u)) cnt++;
+          }
+          if (cnt >= 3) nextBiz.add(b);
+        }
+        if (nextUsers.size === activeUsers.size && nextBiz.size === activeBiz.size) break;
+        activeUsers = nextUsers;
+        activeBiz = nextBiz;
       }
-      const qualifiedBiz = Array.from(sharedBizCounts.entries()).filter(([, c]) => c >= 3);
-      if (qualifiedBiz.length >= 3) {
-        return {
-          detected: true,
-          overlappingAccountCount: broadMembers.length,
-          sharedBusinessCount: qualifiedBiz.length,
-          windowHours: 90 * 24,
-          sharedBusinesses: qualifiedBiz.map(([pid, count]) => ({
-            businessId: pid,
-            businessName: bizNameMap.get(pid) || pid,
-            sharedReviewerCount: count,
-          })),
-          overlappingReviewers: broadMembers.map(([uid, bizSet]) => ({
-            userId: uid,
-            handle: peerHandleMap.get(uid) || sanitizePublicHandle(null, uid),
-            reviewCountInCluster: bizSet.size,
-          })),
-          summaryText: `${broadMembers.length} accounts reviewed the exact same ${qualifiedBiz.length} businesses.`,
-        };
+
+      if (activeUsers.size < 3 || activeBiz.size < 2) return null;
+
+      // If scoped to a target business, verify target business is inside the cluster
+      if (params.targetBusinessId) {
+        const matchTarget = Array.from(activeBiz).some(
+          (b) => b.toLowerCase() === params.targetBusinessId!.trim().toLowerCase()
+        );
+        if (!matchTarget) return null;
+      }
+
+      // If scoped to a target user, verify target user is inside the cluster
+      if (params.targetUserIds && params.targetUserIds.length > 0) {
+        const targetSet = new Set(params.targetUserIds.map((u) => u.trim().toLowerCase()));
+        const matchUser = Array.from(activeUsers).some(
+          (u) => targetSet.has(u.toLowerCase()) || targetSet.has((userHandles.get(u) || "").toLowerCase())
+        );
+        if (!matchUser) return null;
+      }
+
+      const maxSpanObserved = Math.max(
+        0,
+        ...Array.from(activeBiz).map((b) => bizMaxSpanMs.get(b) || 0)
+      );
+      const effectiveLabel =
+        maxSpanObserved <= 24 * 60 * 60 * 1000
+          ? "24h"
+          : windowLabel;
+      const effectiveHours =
+        maxSpanObserved <= 24 * 60 * 60 * 1000 ? 24 : windowHours;
+
+      return {
+        activeBiz: Array.from(activeBiz),
+        activeUsers: Array.from(activeUsers),
+        qualifiedBizUserSets,
+        effectiveLabel,
+        effectiveHours,
+      };
+    };
+
+    const hit =
+      evalWindow(72 * 60 * 60 * 1000, "72h", 72) ||
+      evalWindow(30 * 24 * 60 * 60 * 1000, "30d", 30 * 24);
+
+    if (!hit) return { clusterStatus: cleanCluster, notice: null };
+
+    const userMetaMap = await fetchUserAuditMetaMap(db, hit.activeUsers);
+    const distinctCities = new Set<string>();
+    const distinctCountries = new Set<string>();
+    const distinctCategories = new Set<string>();
+
+    const sharedBusinesses: LiveNoticeEvidenceBusiness[] = hit.activeBiz.slice(0, 12).map((pid) => {
+      const pm = placeMap.get(pid);
+      if (pm?.city) distinctCities.add(pm.city.toLowerCase());
+      if (pm?.country) distinctCountries.add(pm.country.toLowerCase());
+      if (pm?.category) distinctCategories.add(pm.category.toLowerCase());
+      const sharedCount = hit.activeUsers.filter((u) => hit.qualifiedBizUserSets.get(pid)?.has(u)).length;
+      return {
+        businessId: pid,
+        businessName: bizNames.get(pid) || pid,
+        city: pm?.city || null,
+        country: pm?.country || null,
+        category: pm?.category || null,
+        sharedCount,
+      };
+    });
+
+    const overlappingReviewers: LiveNoticeEvidenceReviewer[] = hit.activeUsers.slice(0, 15).map((uid) => {
+      const meta = userMetaMap.get(uid) || userMetaMap.get(uid.toLowerCase());
+      const count = hit.activeBiz.filter((b) => hit.qualifiedBizUserSets.get(b)?.has(uid)).length;
+      return {
+        userId: uid,
+        handle: meta?.handle || userHandles.get(uid) || sanitizePublicHandle(null, uid),
+        homeLocation: formatHomeLocation(meta?.homeCity, meta?.homeCountry),
+        reviewCount: count,
+        passkeyVerified: meta?.passkeyVerified,
+      };
+    });
+
+    const spreadParts: string[] = [];
+    if (distinctCountries.size >= 2) spreadParts.push(`${distinctCountries.size} countries`);
+    else if (distinctCities.size >= 2) spreadParts.push(`${distinctCities.size} cities`);
+    if (distinctCategories.size >= 2) spreadParts.push(`${distinctCategories.size} industries`);
+    const spreadSuffix = spreadParts.length > 0 ? ` across ${spreadParts.join(" & ")}` : "";
+
+    const summaryText = `Shared cluster: ${hit.activeUsers.length} accounts reviewed ${hit.activeBiz.length} identical businesses${spreadSuffix} within ${hit.effectiveLabel}.`;
+
+    const evidenceReviewIds: string[] = [];
+    for (const pid of hit.activeBiz) {
+      for (const uid of hit.activeUsers) {
+        const rev = bizToUsers.get(pid)?.get(uid);
+        if (rev?.id) evidenceReviewIds.push(rev.id);
       }
     }
-  } catch {}
 
-  return cleanResult;
+    const clusterStatus: CoReviewerClusterStatus = {
+      detected: true,
+      overlappingAccountCount: hit.activeUsers.length,
+      sharedBusinessCount: hit.activeBiz.length,
+      windowHours: hit.effectiveHours,
+      sharedBusinesses: sharedBusinesses.map((b) => ({
+        businessId: b.businessId,
+        businessName: b.businessName,
+        city: b.city,
+        country: b.country,
+        sharedReviewerCount: b.sharedCount || hit.activeUsers.length,
+      })),
+      overlappingReviewers: overlappingReviewers.map((u) => ({
+        userId: u.userId,
+        handle: u.handle,
+        reviewCountInCluster: u.reviewCount || hit.activeBiz.length,
+      })),
+      summaryText,
+    };
+
+    const notice: LiveIntegrityNotice = {
+      id: `live_rule_b_${hit.activeBiz.slice(0, 3).sort().join("_")}`,
+      ruleCode: "rule_b_co_reviewer_ring",
+      severity: hit.effectiveHours <= 72 ? "alert" : "warning",
+      title: "Shared Reviewer Cluster",
+      summary: summaryText,
+      windowLabel: `${hit.effectiveLabel} window`,
+      evidenceBusinesses: sharedBusinesses,
+      evidenceReviewers: overlappingReviewers,
+      evidenceReviewIds,
+    };
+
+    return { clusterStatus, notice };
+  } catch {
+    return { clusterStatus: cleanCluster, notice: null };
+  }
+}
+
+/**
+ * Checks BunnyDB live for synchronized Co-Reviewer Overlap Clusters (Rule B).
+ */
+export async function detectCoReviewerClusterForUser(
+  db: Client,
+  userId: string,
+  aliasIds?: string[]
+): Promise<CoReviewerClusterStatus> {
+  const { clusterStatus } = await detectLiveRuleBCoReviewerCluster(db, {
+    targetUserIds: [userId, ...(aliasIds || [])],
+  });
+  return clusterStatus;
 }
 
 /**
@@ -1601,94 +2374,245 @@ export async function getReviewIntegrityDetails(
 }
 
 /**
- * Fetches business integrity summary + 12-week activity series for the pure-SVG Business Activity Chart.
+ * Fetches LIVE business integrity summary directly from BunnyDB:
+ * - Live review counts & isolated star rating
+ * - Live 12-week velocity chart & 24h/7d/30d stats
+ * - Live Passkey-verified reviewer percentage
+ * - Live reviewer home location spread vs. verified venue location
+ * - Live Rules A (Same-Day Synchronized Activity), B (Co-Reviewer Ring), and D (Review-Bomb / Reciprocal Trading)
  */
 export async function getBusinessIntegrityDetails(
   db: Client,
   businessId: string
 ): Promise<BusinessIntegritySummary> {
-  const summaryRs = await db.execute({
-    sql: `SELECT * FROM business_integrity_summary WHERE business_id = ?`,
-    args: [businessId],
+  const cleanBizId = String(businessId || "").trim();
+  const checkedAt = new Date().toISOString();
+
+  const [placeMap, reviewsRs, flagsRs] = await Promise.all([
+    fetchPlaceMetaMap(db, [cleanBizId]),
+    db.execute({
+      sql: `SELECT id, placeId, placeName, userId, authorName, rating, createdAt, created_at_ms, integrity_status, venue_mode, data
+            FROM videoReviews
+            WHERE LOWER(placeId) = LOWER(?)
+            ORDER BY COALESCE(created_at_ms, 0) DESC, createdAt DESC
+            LIMIT 400`,
+      args: [cleanBizId],
+    }),
+    db.execute({
+      sql: `SELECT flag_type, severity, proof_json, created_at
+            FROM review_integrity_flags
+            WHERE LOWER(business_id) = LOWER(?)
+            ORDER BY created_at DESC`,
+      args: [cleanBizId],
+    }),
+  ]);
+
+  const placeMeta = placeMap.get(cleanBizId) || Array.from(placeMap.values())[0] || null;
+  const businessName =
+    placeMeta?.name ||
+    String((reviewsRs.rows[0] as any)?.placeName || cleanBizId);
+
+  const venueHasVerifiedCoords = !isFakeDefaultCoordinate(
+    placeMeta?.latitude,
+    placeMeta?.longitude,
+    placeMeta?.city
+  );
+  const isGlobal = isGlobalBrandDomain(cleanBizId, placeMeta?.brandDomain);
+  const venueMode: VenueMode =
+    placeMeta?.entityType === "website" || placeMeta?.entityType === "product" || isGlobal
+      ? "online"
+      : "physical";
+  const venueCity = venueMode === "physical" && venueHasVerifiedCoords ? placeMeta?.city || null : null;
+  const venueCountry = venueMode === "physical" && venueHasVerifiedCoords ? placeMeta?.country || null : null;
+
+  let countedCount = 0;
+  let excludedCount = 0;
+  let flaggedSoftCount = 0;
+  let countedRatingSum = 0;
+  let allRatingSum = 0;
+
+  const parsedReviews: ParsedBusinessReviewRow[] = (reviewsRs.rows as any[]).map((r) => {
+    const rating = Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5)));
+    const status = (String(r.integrity_status || "standard") as IntegrityStatus);
+    allRatingSum += rating;
+    if (status === "excluded_from_score") {
+      excludedCount++;
+    } else {
+      countedCount++;
+      countedRatingSum += rating;
+      if (status === "flagged_soft") flaggedSoftCount++;
+    }
+    return {
+      id: String(r.id),
+      userId: String(r.userId || "").trim(),
+      handle: sanitizePublicHandle(r.authorName, r.userId),
+      businessId: String(r.placeId || cleanBizId),
+      businessName: String(r.placeName || businessName),
+      rating,
+      ms: parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null),
+      integrityStatus: status,
+    };
   });
 
-  let summary: BusinessIntegritySummary;
-  if (summaryRs.rows.length === 0) {
-    summary = await recomputeBusinessIntegritySummary(db, businessId);
-  } else {
-    const r = summaryRs.rows[0] as any;
-    const burstSummary = safeParseJson<VelocityBurstProof>(r.burst_summary_json);
-    const overlapSummary = safeParseJson<ReviewerRingProof>(r.overlap_summary_json);
-    summary = {
-      businessId,
-      activeAlertType: (r.active_alert_type as IntegrityFlagType) || null,
-      countedReviewCount: Number(r.counted_review_count || 0),
-      excludedReviewCount: Number(r.excluded_review_count || 0),
-      flaggedSoftCount: Number(r.flagged_soft_count || 0),
-      isolatedAvgRating: Number(r.isolated_avg_rating || 0),
-      totalReviewCount: Number(r.counted_review_count || 0) + Number(r.excluded_review_count || 0),
-      burstSummary,
-      overlapSummary,
-      hasSixtyMinuteSpike: Boolean(burstSummary && burstSummary.burstWindowHours <= 1),
-      clusterStatus: overlapSummary
-        ? {
-            detected: true,
-            overlappingAccountCount: overlapSummary.overlappingReviewerCount,
-            sharedBusinessCount: overlapSummary.sharedBusinessCount,
-            windowHours: overlapSummary.windowDays <= 3 ? 72 : overlapSummary.windowDays * 24,
-            sharedBusinesses: overlapSummary.sharedBusinesses,
-            overlappingReviewers: overlapSummary.overlappingReviewers,
-            summaryText: overlapSummary.summaryText,
-          }
-        : {
-            detected: false,
-            overlappingAccountCount: 0,
-            sharedBusinessCount: 0,
-            windowHours: 72,
-            sharedBusinesses: [],
-            overlappingReviewers: [],
-            summaryText: "No coordinated cluster detected",
-          },
-      updatedAt: String(r.updated_at || new Date().toISOString()),
-    };
+  const totalReviewCount = parsedReviews.length;
+  const isolatedAvgRating =
+    countedCount > 0 ? Math.round((countedRatingSum / countedCount) * 10) / 10 : 0;
+  const avgRatingAll =
+    totalReviewCount > 0 ? Math.round((allRatingSum / totalReviewCount) * 10) / 10 : 0;
+
+  // Live user metadata (Passkey verification % + Reviewer home location spread)
+  const reviewerIds = Array.from(new Set(parsedReviews.map((r) => r.userId).filter(Boolean)));
+  const userMetaMap = await fetchUserAuditMetaMap(db, reviewerIds);
+
+  let passkeyVerifiedCount = 0;
+  let localCount = 0;
+  let outOfRegionCount = 0;
+  let unverifiedHomeCount = 0;
+  const homeLocCounter = new Map<string, { label: string; count: number; isLocal: boolean }>();
+
+  for (const r of parsedReviews) {
+    const meta = userMetaMap.get(r.userId) || userMetaMap.get(r.userId.toLowerCase());
+    if (meta?.passkeyVerified) passkeyVerifiedCount++;
+    const region = classifyRegionMatch(meta?.homeCity, meta?.homeCountry, venueCity, venueCountry);
+    if (region === "local") localCount++;
+    else if (region === "out_of_region") outOfRegionCount++;
+    else unverifiedHomeCount++;
+
+    const homeLabel = formatHomeLocation(meta?.homeCity, meta?.homeCountry);
+    if (homeLabel) {
+      const key = homeLabel.toLowerCase();
+      const existing = homeLocCounter.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        homeLocCounter.set(key, {
+          label: homeLabel,
+          count: 1,
+          isLocal: region === "local",
+        });
+      }
+    }
   }
 
-  const reviewsRs = await db.execute({
-    sql: `SELECT id, createdAt, created_at_ms, integrity_status
-          FROM videoReviews WHERE placeId = ?`,
-    args: [businessId],
-  });
+  const passkeyVerifiedPct =
+    totalReviewCount > 0 ? Math.round((passkeyVerifiedCount / totalReviewCount) * 100) : 0;
 
-  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const reviewerLocationSpread: BusinessReviewerLocationSpread = {
+    localCount,
+    outOfRegionCount,
+    unverifiedHomeCount,
+    topHomeLocations: Array.from(homeLocCounter.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 6) as BusinessLocationSpreadItem[],
+  };
+
+  // Run LIVE BunnyDB detection for Rules A, B, D1, and D2 in parallel
+  const [ruleBResult, ruleD2Notices] = await Promise.all([
+    detectLiveRuleBCoReviewerCluster(db, { targetBusinessId: cleanBizId }),
+    detectLiveRuleD2ReciprocalTrading(db, { businessId: cleanBizId }),
+  ]);
+
+  const ruleANotice = evaluateRuleASynchronizedActivity(
+    cleanBizId,
+    businessName,
+    venueCity,
+    venueCountry,
+    placeMeta?.category || null,
+    parsedReviews,
+    userMetaMap
+  );
+  const ruleD1Notice = evaluateRuleD1ReviewBomb(
+    cleanBizId,
+    businessName,
+    venueCity,
+    venueCountry,
+    placeMeta?.category || null,
+    parsedReviews,
+    userMetaMap
+  );
+
+  const liveNotices: LiveIntegrityNotice[] = [];
+  if (ruleD1Notice) liveNotices.push(ruleD1Notice);
+  if (ruleBResult.notice) liveNotices.push(ruleBResult.notice);
+  if (ruleANotice) liveNotices.push(ruleANotice);
+  for (const n of ruleD2Notices) liveNotices.push(n);
+
+  let burstSummary: VelocityBurstProof | null = null;
+  let overlapSummary: ReviewerRingProof | null = null;
+  let activeAlertType: IntegrityFlagType | null = null;
+
+  for (const row of flagsRs.rows as any[]) {
+    const fType = String(row.flag_type) as IntegrityFlagType;
+    if (!activeAlertType) activeAlertType = fType;
+    if (fType === "velocity_burst" && !burstSummary) {
+      burstSummary = safeParseJson<VelocityBurstProof>(row.proof_json);
+    } else if (fType === "reviewer_ring_overlap" && !overlapSummary) {
+      overlapSummary = safeParseJson<ReviewerRingProof>(row.proof_json);
+    }
+  }
+
+  if (ruleD1Notice || ruleANotice || burstSummary) activeAlertType = "velocity_burst";
+  else if (ruleBResult.clusterStatus.detected || overlapSummary) activeAlertType = "reviewer_ring_overlap";
+
+  // Live velocity stats & 12-week SVG activity chart
   const now = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const weekMs = 7 * dayMs;
+  const last24h = parsedReviews.filter((r) => now - r.ms <= dayMs).length;
+  const last7d = parsedReviews.filter((r) => now - r.ms <= weekMs).length;
+  const last30d = parsedReviews.filter((r) => now - r.ms <= 30 * dayMs).length;
+
   const points: BusinessActivityPoint[] = [];
-
-  const parsedReviews = (reviewsRs.rows as any[]).map((r) => ({
-    ms: parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null),
-    status: String(r.integrity_status || "standard"),
-  }));
-
   for (let w = 11; w >= 0; w--) {
     const endMs = now - w * weekMs;
     const startMs = endMs - weekMs;
     const inWeek = parsedReviews.filter((r) => r.ms > startMs && r.ms <= endMs);
-    const flaggedCount = inWeek.filter((r) => r.status !== "standard").length;
-    const countedCount = inWeek.filter((r) => r.status !== "excluded_from_score").length;
+    const flaggedCount = inWeek.filter((r) => r.integrityStatus !== "standard").length;
+    const countedInWeek = inWeek.filter((r) => r.integrityStatus !== "excluded_from_score").length;
     const dt = new Date(startMs);
     points.push({
       weekStart: dt.toISOString().slice(0, 10),
       label: dt.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
       totalCount: inWeek.length,
-      countedCount,
+      countedCount: countedInWeek,
       flaggedCount,
       isBurstSpike:
         flaggedCount >= 3 ||
-        (summary.activeAlertType === "velocity_burst" && w === 0 && inWeek.length >= 5),
+        (w === 0 && (Boolean(ruleANotice) || Boolean(ruleD1Notice))) ||
+        (activeAlertType === "velocity_burst" && w === 0 && inWeek.length >= 3),
     });
   }
 
-  summary.activitySeries = points;
-  return summary;
+  return {
+    businessId: cleanBizId,
+    businessName,
+    venueCity,
+    venueCountry,
+    venueMode,
+    activeAlertType,
+    countedReviewCount: countedCount,
+    excludedReviewCount: excludedCount,
+    flaggedSoftCount,
+    isolatedAvgRating,
+    totalReviewCount,
+    passkeyVerifiedCount,
+    passkeyVerifiedPct,
+    velocityStats: {
+      last24h,
+      last7d,
+      last30d,
+      avgRatingAll,
+    },
+    reviewerLocationSpread,
+    burstSummary,
+    overlapSummary,
+    clusterStatus: ruleBResult.clusterStatus,
+    liveNotices,
+    hasSixtyMinuteSpike: Boolean(burstSummary && burstSummary.burstWindowHours <= 1),
+    activitySeries: points,
+    checkedAt,
+    updatedAt: checkedAt,
+  };
 }
 
 /**
@@ -1931,19 +2855,13 @@ export async function getUserIntegrityTimeline(
       }
 
       const impliedSpeedKmh = distanceKm / (elapsedMinutes / 60);
-      const isImpossibleTravel =
-        (distanceKm > 800 && elapsedMinutes < 120) ||
-        (distanceKm > 100 && impliedSpeedKmh > 900);
-      const isExcludedGap =
-        isImpossibleTravel ||
-        (distanceKm > 300 && elapsedMinutes < 120) ||
-        (distanceKm > 1000 && elapsedMinutes < 360);
-      // Realistic commercial flights (~800-900 km/h cruise; e.g. ~8,700 km over 33h = ~263 km/h) must NOT trigger a rapid-gap alert
+      // Rule C: Impossible physical travel speed (> 900 km/h over > 500 km).
+      // Ignores online and Location unverified reviews; never falsely flags commercial flights.
+      const isImpossibleTravel = distanceKm > 500 && impliedSpeedKmh > 900;
+      const isExcludedGap = isImpossibleTravel;
       const isRapidGap =
-        isExcludedGap ||
-        (distanceKm > 150 && elapsedMinutes < 60) ||
-        (distanceKm > 80 && distanceKm <= 1000 && impliedSpeedKmh > 250 && elapsedMinutes < 360) ||
-        (distanceKm > 1000 && impliedSpeedKmh > 650);
+        isImpossibleTravel ||
+        (distanceKm > 500 && elapsedMinutes < 120 && impliedSpeedKmh > 650);
 
       newer.connectorToPrevious = {
         mode: "physical",
@@ -2017,13 +2935,130 @@ export async function getUserIntegrityTimeline(
     resolvedUserId
   );
 
-  const [clusterStatus, handleHistory] = await Promise.all([
-    detectCoReviewerClusterForUser(db, resolvedUserId),
+  // Run LIVE BunnyDB detection across Rules A, B, C, and D for this reviewer profile
+  const [ruleBResult, handleHistory, ruleD2Notices] = await Promise.all([
+    detectLiveRuleBCoReviewerCluster(db, { targetUserIds: matchTerms }),
     getHandleHistoryForUser(db, resolvedUserId),
+    detectLiveRuleD2ReciprocalTrading(db, { userId: resolvedUserId }),
   ]);
+
+  const liveNotices: LiveIntegrityNotice[] = [];
+
+  // Rule C: Impossible Travel notices computed live from verified physical timeline pairs
+  for (let i = 0; i < enriched.length - 1; i++) {
+    const newer = enriched[i];
+    const older = enriched[i + 1];
+    const conn = newer.connectorToPrevious;
+    if (conn?.isImpossibleTravel && conn.distanceKm != null && conn.impliedSpeedKmh != null) {
+      liveNotices.push({
+        id: `live_rule_c_${older.reviewId}_${newer.reviewId}`,
+        ruleCode: "rule_c_impossible_travel",
+        severity: "alert",
+        title: "Impossible Travel Flag",
+        summary: `Impossible travel: ${conn.distanceKm.toLocaleString()} km between ${older.businessName} and ${newer.businessName} in ${formatDurationShort(conn.elapsedMinutes)} (~${conn.impliedSpeedKmh.toLocaleString()} km/h).`,
+        windowLabel: `${formatDurationShort(conn.elapsedMinutes)} gap`,
+        evidenceBusinesses: [
+          {
+            businessId: older.businessId,
+            businessName: older.businessName,
+            city: older.city,
+            country: older.country,
+            category: older.category,
+          },
+          {
+            businessId: newer.businessId,
+            businessName: newer.businessName,
+            city: newer.city,
+            country: newer.country,
+            category: newer.category,
+          },
+        ],
+        evidenceReviewers: [
+          {
+            userId: resolvedUserId,
+            handle: publicHandle,
+            homeLocation: formatHomeLocation(homeCity, homeCountry),
+            reviewCount: enriched.length,
+            passkeyVerified,
+          },
+        ],
+        evidenceReviewIds: [older.reviewId, newer.reviewId],
+      });
+    }
+  }
+
+  // Rule B: Co-Reviewer Cluster notice
+  if (ruleBResult.notice) {
+    liveNotices.push(ruleBResult.notice);
+  }
+
+  // Rule A & Rule D1: Check if this reviewer participated in a same-day synchronized burst or 1★ bomb on any reviewed business
+  const userReviewedPlaceIds = Array.from(new Set(enriched.map((e) => e.businessId).filter(Boolean))).slice(0, 12);
+  if (userReviewedPlaceIds.length > 0) {
+    try {
+      const ph = userReviewedPlaceIds.map(() => "LOWER(?)").join(",");
+      const bizRevsRs = await db.execute({
+        sql: `SELECT id, placeId, placeName, userId, authorName, rating, createdAt, created_at_ms, integrity_status
+              FROM videoReviews
+              WHERE LOWER(placeId) IN (${ph})
+              LIMIT 500`,
+        args: userReviewedPlaceIds,
+      });
+
+      const byBiz = new Map<string, ParsedBusinessReviewRow[]>();
+      const peerUserIds = new Set<string>();
+      for (const r of bizRevsRs.rows as any[]) {
+        const pid = String(r.placeId || "").trim();
+        const uid = String(r.userId || "").trim();
+        if (!pid || !uid) continue;
+        peerUserIds.add(uid);
+        if (!byBiz.has(pid.toLowerCase())) byBiz.set(pid.toLowerCase(), []);
+        byBiz.get(pid.toLowerCase())!.push({
+          id: String(r.id),
+          userId: uid,
+          handle: sanitizePublicHandle(r.authorName, uid),
+          businessId: pid,
+          businessName: String(r.placeName || placeMap.get(pid)?.name || pid),
+          rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+          ms: parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null),
+          integrityStatus: (String(r.integrity_status || "standard") as IntegrityStatus),
+        });
+      }
+
+      const peerMetaMap = await fetchUserAuditMetaMap(db, Array.from(peerUserIds));
+      const userIdMatchSet = new Set(matchTerms.map((t) => t.toLowerCase()));
+
+      for (const pid of userReviewedPlaceIds) {
+        const bizReviews = byBiz.get(pid.toLowerCase()) || [];
+        if (bizReviews.length < 3) continue;
+        const pm = placeMap.get(pid);
+        const vCoords = !isFakeDefaultCoordinate(pm?.latitude, pm?.longitude, pm?.city);
+        const vCity = vCoords ? pm?.city || null : null;
+        const vCountry = vCoords ? pm?.country || null : null;
+        const bName = pm?.name || bizReviews[0].businessName;
+
+        const bomb = evaluateRuleD1ReviewBomb(pid, bName, vCity, vCountry, pm?.category || null, bizReviews, peerMetaMap);
+        if (bomb && bomb.evidenceReviewers.some((u) => userIdMatchSet.has(u.userId.toLowerCase()) || userIdMatchSet.has(u.handle.toLowerCase()))) {
+          liveNotices.push(bomb);
+        }
+
+        const sync = evaluateRuleASynchronizedActivity(pid, bName, vCity, vCountry, pm?.category || null, bizReviews, peerMetaMap);
+        if (sync && sync.evidenceReviewers.some((u) => userIdMatchSet.has(u.userId.toLowerCase()) || userIdMatchSet.has(u.handle.toLowerCase()))) {
+          liveNotices.push(sync);
+        }
+      }
+    } catch {}
+  }
+
+  // Rule D2: Reciprocal 5★ Claimed-Business notices
+  for (const n of ruleD2Notices) {
+    liveNotices.push(n);
+  }
 
   const originalHandle =
     handleHistory.length > 0 ? handleHistory[0].previousHandle : publicHandle;
+
+  const totalEffectiveFlags = Math.max(activeFlagCount, liveNotices.length);
 
   return {
     userId: resolvedUserId,
@@ -2034,12 +3069,14 @@ export async function getUserIntegrityTimeline(
     totalReviews: enriched.length,
     uniqueCitiesCount: citySet.size,
     uniqueCountriesCount: countrySet.size,
-    activeFlagCount,
+    activeFlagCount: totalEffectiveFlags,
     excludedReviewCount,
     topLocations,
     entries: enriched,
-    clusterStatus,
+    clusterStatus: ruleBResult.clusterStatus,
+    liveNotices,
     handleHistory,
     originalHandle,
+    checkedAt: new Date().toISOString(),
   };
 }

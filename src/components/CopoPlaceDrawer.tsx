@@ -90,6 +90,8 @@ interface CopoPlaceDrawerProps {
   currentUser?: UserProfile | null;
   onStartChat?: (senderId: string, senderName: string, senderAvatar: string) => void;
   onClaimBusiness?: (place: Place) => void;
+  onOpenPlace?: (placeId: string) => void;
+  onOpenCreator?: (author: { id?: string; userId?: string; name: string; handle?: string; avatar?: string }) => void;
 }
 
 const CopoPlaceDrawerComponent: React.FC<CopoPlaceDrawerProps> = ({
@@ -110,6 +112,8 @@ const CopoPlaceDrawerComponent: React.FC<CopoPlaceDrawerProps> = ({
   currentUser = null,
   onStartChat,
   onClaimBusiness,
+  onOpenPlace,
+  onOpenCreator,
 }) => {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<"reviews" | "about">("reviews");
@@ -2186,9 +2190,10 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                 </div>
               )}
 
-              {/* Conditional Business Integrity Notice Bar, Filter Toggle & Collapsible SVG Activity Chart */}
+              {/* Live Business Public Audit Pill, Notice Bar, Filter Toggle & BusinessAuditDrawer */}
               <BusinessIntegrityHeader
                 businessId={place.id}
+                businessName={displayedPlaceName}
                 totalLocalReviews={rawPlaceVideos.length}
                 excludedLocalCount={excludedPlaceVideosCount}
                 flaggedSoftLocalCount={flaggedSoftPlaceVideosCount}
@@ -2199,6 +2204,20 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                     (v) => (v.integrityStatus || v.integrity_status || "standard") !== "standard"
                   );
                   if (firstFlagged?.id) openIntegrityProofDrawer(firstFlagged.id);
+                }}
+                onSelectBusiness={(bizId) => {
+                  if (bizId && onOpenPlace) onOpenPlace(bizId);
+                }}
+                onSelectReviewer={(uid, handle) => {
+                  if (onOpenCreator) {
+                    onOpenCreator({
+                      id: uid,
+                      userId: uid,
+                      name: handle,
+                      handle,
+                      avatar: "",
+                    });
+                  }
                 }}
               />
 
