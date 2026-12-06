@@ -1359,11 +1359,12 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                   triggerHaptic("light");
                   setIsAuditModalOpen(true);
                 }}
-                className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white transition-all cursor-pointer"
-                title="Open centered full-screen timeline & charts"
+                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white transition-all cursor-pointer"
+                title="Open full activity audit & charts"
               >
-                <Maximize2 className="w-3.5 h-3.5" />
-                <span>Full Audit</span>
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="sm:hidden">Audit</span>
+                <span className="hidden sm:inline">Full Audit</span>
               </button>
             )}
 

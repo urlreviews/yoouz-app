@@ -117,7 +117,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
         </div>
       ) : (
         <>
-          {/* Live BunnyDB Rules A-D Transparency Status & Clickable Evidence */}
+          {/* Live Transparency Status & Clickable Evidence */}
           <LiveIntegrityNoticesPanel
             notices={liveNotices}
             clusterStatus={cluster}
@@ -126,7 +126,38 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
             onSelectReviewer={onSelectReviewer}
           />
 
-          {/* Compact Segmented Forensic Profile Charts (Ratings | Cadence | Mix) + Desktop Full View Trigger */}
+          {/* Compact Co-Reviewer Network Overlap Status Row -> 1-tap Full Audit */}
+          {timeline.coReviewerNetworkOverlap && onExpandFullView && (
+            <button
+              type="button"
+              onClick={onExpandFullView}
+              className={`w-full rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer ${
+                (timeline.coReviewerNetworkOverlap.overlaps?.length || 0) > 0
+                  ? "border-amber-500/35 bg-amber-500/[0.08] hover:bg-amber-500/[0.13] text-amber-200"
+                  : "border-zinc-800/80 bg-zinc-900/60 hover:bg-zinc-900 text-zinc-200"
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="text-[11.5px] font-medium truncate">
+                  {(timeline.coReviewerNetworkOverlap.overlaps?.length || 0) > 0
+                    ? `${timeline.coReviewerNetworkOverlap.overlaps.length} shared reviewer ${
+                        timeline.coReviewerNetworkOverlap.overlaps.length === 1
+                          ? "overlap"
+                          : "overlaps"
+                      } across other businesses`
+                    : "0 shared reviewer overlaps across other businesses"}
+                </div>
+                <div className="text-[10.5px] text-zinc-400 tabular-nums mt-0.5">
+                  Checked across {timeline.coReviewerNetworkOverlap.checkedReviewsCount.toLocaleString()} live reviews
+                </div>
+              </div>
+              <span className="shrink-0 text-[11px] font-medium text-zinc-300 whitespace-nowrap">
+                Full Audit →
+              </span>
+            </button>
+          )}
+
+          {/* Compact Segmented Forensic Profile Charts (Ratings | Cadence | Mix) + Full View Trigger */}
           <ReviewerAuditCharts
             timeline={timeline}
             mode="compact"

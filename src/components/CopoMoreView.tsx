@@ -495,7 +495,7 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
       id: "trust-integrity-4",
       category: "trust",
       question: t("trustCenter.faq_trust_integrity_4_q", "What is a Shared Reviewer Cluster (Co-Reviewer Overlap) and how is it detected?"),
-      answer: t("trustCenter.faq_trust_integrity_4_a", "Coordinated review rings often reveal themselves when the same small group of accounts repeatedly reviews the exact same unrelated businesses within a short window. Yoouz automatically queries Bunny Database to detect when 3 or more distinct accounts review 2 or more of the same businesses within a 72-hour window. Affected profiles and business pages transparently display a Shared Reviewer Cluster summary showing the exact overlapping counts, while clean accounts display 'No coordinated cluster detected'."),
+      answer: t("trustCenter.faq_trust_integrity_4_a", "Coordinated review rings often reveal themselves when the same small group of accounts repeatedly reviews the exact same unrelated businesses within a short window. Yoouz automatically analyzes live review activity to detect when multiple accounts appear together reviewing the same businesses—whether in the same city or across different locations. Affected profiles and business pages transparently display a Co-Reviewer Network Overlap summary showing the exact overlapping businesses and accounts, while clean pages confirm 0 shared reviewer overlaps."),
       tags: ["reviewer cluster", "overlap", "coordinated activity", "network", "ring detection"]
     },
     {
@@ -509,7 +509,7 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
       id: "trust-integrity-6",
       category: "trust",
       question: t("trustCenter.faq_trust_integrity_6_q", "Why does every profile include a public Handle-Change Audit Log?"),
-      answer: t("trustCenter.faq_trust_integrity_6_a", "On legacy platforms, coordinated accounts frequently change their display name or handle to disguise past activity. On Yoouz, every handle rename is permanently recorded in Bunny Database and displayed publicly under the reviewer's About tab alongside their original handle (or 'Original handle · Never renamed' if unchanged)."),
+      answer: t("trustCenter.faq_trust_integrity_6_a", "On legacy platforms, coordinated accounts frequently change their display name or handle to disguise past activity. On Yoouz, every handle rename is permanently recorded and displayed publicly under the reviewer's About tab alongside their original handle (or 'Original handle · Never renamed' if unchanged)."),
       tags: ["handle history", "rename", "audit log", "accountability", "transparency"]
     },
     {

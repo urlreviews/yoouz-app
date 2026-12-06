@@ -9,6 +9,7 @@ import {
   Building2,
   User,
   ExternalLink,
+  Copy,
 } from "lucide-react";
 import type { CoReviewerClusterStatus, LiveIntegrityNotice } from "../../types/integrity";
 
@@ -30,6 +31,8 @@ function getRuleIcon(ruleCode: LiveIntegrityNotice["ruleCode"]) {
       return ArrowLeftRight;
     case "rule_d_review_bomb":
       return AlertTriangle;
+    case "rule_e_duplicate_caption":
+      return Copy;
     case "rule_a_synchronized_activity":
     default:
       return Activity;
@@ -87,7 +90,7 @@ export const LiveIntegrityNoticesPanel: React.FC<LiveIntegrityNoticesPanelProps>
           <ShieldCheck className={`${compact ? "w-3.5 h-3.5" : "w-4 h-4"} text-emerald-400 shrink-0`} />
           <span>No coordinated cluster detected</span>
         </span>
-        <span className="text-[10px] text-zinc-500">Live DB audit</span>
+        <span className="text-[10px] text-zinc-500">Verified live</span>
       </div>
     );
   }

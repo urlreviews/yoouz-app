@@ -6,6 +6,10 @@ import type {
   BusinessLocationSpreadItem,
   BusinessReviewerLocationSpread,
   CoReviewerClusterStatus,
+  CoReviewerMatrixBusiness,
+  CoReviewerMatrixCell,
+  CoReviewerMatrixRow,
+  CoReviewerNetworkMatrix,
   CoReviewerNetworkOverlapMatch,
   CoReviewerNetworkOverlapReport,
   CoReviewerNetworkOverlapReviewer,
@@ -894,7 +898,11 @@ async function fetchUserAuditMetaMap(
         String(row.home_city || parsed?.homeCity || parsed?.home_city || parsed?.city || "").trim() || null;
       const homeCountry =
         String(row.home_country || parsed?.homeCountry || parsed?.home_country || parsed?.country || "").trim() || null;
-      const passkeyVerified = Boolean(parsed?.passkeyProtected || parsed?.isVerified);
+      const passkeyVerified = Boolean(
+        parsed?.passkeyProtected ||
+          parsed?.isVerified ||
+          parsed?.status === "verified"
+      );
       const createdRaw = row.createdAt || parsed?.createdAt || null;
       const createdAtMs = createdRaw ? parseTimestampMs(String(createdRaw), null) : null;
       const handle = sanitizePublicHandle(row.name || parsed?.name || parsed?.handle, uid);
@@ -2473,9 +2481,20 @@ export async function getBusinessIntegrityDetails(
   let unverifiedHomeCount = 0;
   const homeLocCounter = new Map<string, { label: string; count: number; isLocal: boolean }>();
 
+  const reviewAuthorPasskeyMap = new Map<string, boolean>();
+  for (const row of reviewsRs.rows as any[]) {
+    const parsed = safeParseJson<any>(row.data);
+    const uid = String(row.userId || "").trim().toLowerCase();
+    if (uid && (parsed?.author?.passkeyProtected || parsed?.author?.isVerified)) {
+      reviewAuthorPasskeyMap.set(uid, true);
+    }
+  }
+
   for (const r of parsedReviews) {
     const meta = userMetaMap.get(r.userId) || userMetaMap.get(r.userId.toLowerCase());
-    if (meta?.passkeyVerified) passkeyVerifiedCount++;
+    if (meta?.passkeyVerified || reviewAuthorPasskeyMap.get(r.userId.toLowerCase())) {
+      passkeyVerifiedCount++;
+    }
     const region = classifyRegionMatch(meta?.homeCity, meta?.homeCountry, venueCity, venueCountry);
     if (region === "local") localCount++;
     else if (region === "out_of_region") outOfRegionCount++;
@@ -2509,8 +2528,8 @@ export async function getBusinessIntegrityDetails(
       .slice(0, 6) as BusinessLocationSpreadItem[],
   };
 
-  // Run LIVE BunnyDB detection for Rules A, B, D1, D2 + Co-Reviewer Network Overlap in parallel
-  const [ruleBResult, ruleD2Notices, coReviewerNetworkOverlap] = await Promise.all([
+  // Run LIVE BunnyDB detection for Rules A, B, D1, D2, E + Co-Reviewer Network Overlap in parallel
+  const [ruleBResult, ruleD2Notices, coReviewerNetworkOverlap, ruleENotices] = await Promise.all([
     detectLiveRuleBCoReviewerCluster(db, { targetBusinessId: cleanBizId }),
     detectLiveRuleD2ReciprocalTrading(db, { businessId: cleanBizId }),
     queryLiveBusinessCoReviewerNetworkOverlap(db, cleanBizId, {
@@ -2518,6 +2537,7 @@ export async function getBusinessIntegrityDetails(
       venueCity,
       venueCountry,
     }),
+    detectLiveRuleEDuplicateCaptions(db, { businessId: cleanBizId }),
   ]);
 
   const ruleANotice = evaluateRuleASynchronizedActivity(
@@ -2544,6 +2564,7 @@ export async function getBusinessIntegrityDetails(
   if (ruleBResult.notice) liveNotices.push(ruleBResult.notice);
   if (ruleANotice) liveNotices.push(ruleANotice);
   for (const n of ruleD2Notices) liveNotices.push(n);
+  for (const n of ruleENotices) liveNotices.push(n);
 
   let burstSummary: VelocityBurstProof | null = null;
   let overlapSummary: ReviewerRingProof | null = null;
@@ -2655,6 +2676,321 @@ function areDifferentLocations(
   if (coA && coB && coA !== coB) return true;
   if (cA && cB && cA !== "online" && cB !== "online" && cA !== cB) return true;
   return false;
+}
+
+/**
+ * Multi-hop Fake Review Watch matrix builder:
+ * Expands from all shared reviewers into every business reviewed by >= 2 of those accounts
+ * (e.g., Business A in Paris -> Business B in Tokyo -> Business C in Austin -> Business D in Toronto)
+ * so consumers can visually verify the full connected network footprint in one grid.
+ */
+async function buildConnectedCoReviewerNetworkMatrix(
+  db: Client,
+  seedUserIds: string[],
+  primaryBusinessId?: string | null
+): Promise<CoReviewerNetworkMatrix | null> {
+  const cleanUserIds = Array.from(
+    new Set(seedUserIds.map((u) => String(u || "").trim()).filter(Boolean))
+  ).slice(0, 40);
+  if (cleanUserIds.length < 2) return null;
+
+  try {
+    const userPh = cleanUserIds.map(() => "?").join(",");
+    const rs = await db.execute({
+      sql: `SELECT
+              LOWER(r.placeId) AS business_id,
+              COALESCE(p.name, r.placeName, r.placeId) AS business_name,
+              p.city AS city,
+              p.country AS country,
+              p.category AS category,
+              r.userId AS user_id,
+              COALESCE(u.name, r.authorName) AS raw_name,
+              r.rating AS rating,
+              r.createdAt AS created_at,
+              r.created_at_ms AS created_at_ms
+            FROM videoReviews r
+            LEFT JOIN places p ON LOWER(p.id) = LOWER(r.placeId)
+            LEFT JOIN users u ON u.id = r.userId
+            WHERE r.userId IN (${userPh})
+              AND r.placeId IS NOT NULL AND TRIM(r.placeId) != ''
+            ORDER BY COALESCE(r.created_at_ms, 0) DESC
+            LIMIT 600`,
+      args: cleanUserIds,
+    });
+
+    const bizReviewers = new Map<
+      string,
+      {
+        businessId: string;
+        businessName: string;
+        city: string | null;
+        country: string | null;
+        category: string | null;
+        userIds: Set<string>;
+      }
+    >();
+
+    const userAllRatings = new Map<string, number[]>();
+    const userHandleMap = new Map<string, string>();
+    const cellLookup = new Map<string, CoReviewerMatrixCell & { ms: number }>();
+
+    for (const row of rs.rows as any[]) {
+      const bid = String(row.business_id || "").trim().toLowerCase();
+      const uid = String(row.user_id || "").trim();
+      if (!bid || !uid) continue;
+
+      const rating = Math.min(5, Math.max(1, Math.round(Number(row.rating) || 5)));
+      const ms = parseTimestampMs(row.created_at, Number(row.created_at_ms) || null);
+      if (!userHandleMap.has(uid)) {
+        userHandleMap.set(uid, sanitizePublicHandle(row.raw_name, uid));
+      }
+      if (!userAllRatings.has(uid)) userAllRatings.set(uid, []);
+      userAllRatings.get(uid)!.push(rating);
+
+      if (!bizReviewers.has(bid)) {
+        bizReviewers.set(bid, {
+          businessId: bid,
+          businessName: String(row.business_name || bid).trim(),
+          city: row.city ? String(row.city).trim() : null,
+          country: row.country ? String(row.country).trim() : null,
+          category: row.category ? String(row.category).trim() : null,
+          userIds: new Set(),
+        });
+      }
+      bizReviewers.get(bid)!.userIds.add(uid);
+
+      const cellKey = `${uid}|${bid}`;
+      if (!cellLookup.has(cellKey)) {
+        cellLookup.set(cellKey, {
+          businessId: bid,
+          rating,
+          reviewedAt: new Date(ms).toISOString(),
+          ms,
+        });
+      }
+    }
+
+    const primaryLower = primaryBusinessId ? primaryBusinessId.trim().toLowerCase() : null;
+    // Keep only businesses hit by >= 2 accounts from the shared reviewer pool
+    const connectedBusinesses = Array.from(bizReviewers.values())
+      .filter((b) => b.userIds.size >= 2)
+      .sort((a, b) => {
+        if (primaryLower && a.businessId === primaryLower) return -1;
+        if (primaryLower && b.businessId === primaryLower) return 1;
+        return b.userIds.size - a.userIds.size;
+      })
+      .slice(0, 8);
+
+    if (connectedBusinesses.length < 2) return null;
+
+    const selectedBizIds = new Set(connectedBusinesses.map((b) => b.businessId));
+    const matrixBusinesses: CoReviewerMatrixBusiness[] = connectedBusinesses.map((b) => ({
+      businessId: b.businessId,
+      businessName: b.businessName,
+      location: formatVenueLocationLabel(b.city, b.country),
+      category: b.category,
+      sharedReviewerCount: b.userIds.size,
+      isPrimary: Boolean(primaryLower && b.businessId === primaryLower),
+    }));
+
+    const reviewerRows: CoReviewerMatrixRow[] = [];
+    const matrixTimestamps: number[] = [];
+
+    for (const uid of cleanUserIds) {
+      const cells: Record<string, CoReviewerMatrixCell> = {};
+      let hitCount = 0;
+      for (const bid of selectedBizIds) {
+        const c = cellLookup.get(`${uid}|${bid}`);
+        if (c) {
+          cells[bid] = {
+            businessId: c.businessId,
+            rating: c.rating,
+            reviewedAt: c.reviewedAt,
+          };
+          hitCount++;
+          if (Number.isFinite(c.ms) && c.ms > 0) matrixTimestamps.push(c.ms);
+        }
+      }
+      if (hitCount < 2) continue;
+
+      const ratings = userAllRatings.get(uid) || [];
+      const extremeCount = ratings.filter((r) => r === 1 || r === 5).length;
+      const extremeRatingPct =
+        ratings.length > 0 ? Math.round((extremeCount / ratings.length) * 100) : 0;
+
+      reviewerRows.push({
+        userId: uid,
+        handle: userHandleMap.get(uid) || sanitizePublicHandle(null, uid),
+        businessesHitCount: hitCount,
+        extremeRatingPct,
+        cells,
+      });
+    }
+
+    if (reviewerRows.length < 2) return null;
+    reviewerRows.sort((a, b) => b.businessesHitCount - a.businessesHitCount);
+
+    const citySet = new Set<string>();
+    const countrySet = new Set<string>();
+    const categorySet = new Set<string>();
+    for (const b of connectedBusinesses) {
+      if (b.city && b.city.toLowerCase() !== "online") citySet.add(b.city.toLowerCase());
+      if (b.country && b.country.toLowerCase() !== "online") countrySet.add(b.country.toLowerCase());
+      if (b.category) categorySet.add(b.category.toLowerCase());
+    }
+
+    const earliestMs = matrixTimestamps.length > 0 ? Math.min(...matrixTimestamps) : Date.now();
+    const latestMs = matrixTimestamps.length > 0 ? Math.max(...matrixTimestamps) : earliestMs;
+
+    return {
+      businesses: matrixBusinesses,
+      reviewers: reviewerRows.slice(0, 15),
+      distinctCitiesCount: citySet.size,
+      distinctCountriesCount: countrySet.size,
+      distinctCategoriesCount: categorySet.size,
+      windowLabel: formatOverlapWindowLabel(Math.max(0, latestMs - earliestMs)),
+      earliestTimestamp: new Date(earliestMs).toISOString(),
+      latestTimestamp: new Date(latestMs).toISOString(),
+      isMultiLocation: citySet.size >= 2 || countrySet.size >= 2,
+      isMultiIndustry: categorySet.size >= 2,
+    };
+  } catch (err: any) {
+    console.warn("[Integrity] Co-Reviewer Network Matrix warning:", err?.message || err);
+    return null;
+  }
+}
+
+function normalizeCaptionForDuplicateCheck(raw?: string | null): string {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * RULE E — Duplicate / Copy-Paste Caption Detection (Fake Review Watch Template Check):
+ * Flags when >= 2 distinct accounts submit identical normalized caption text (>= 25 chars)
+ * on the same business or across businesses.
+ */
+async function detectLiveRuleEDuplicateCaptions(
+  db: Client,
+  scope: { businessId?: string; userId?: string }
+): Promise<LiveIntegrityNotice[]> {
+  try {
+    let candidateRs;
+    if (scope.businessId) {
+      candidateRs = await db.execute({
+        sql: `SELECT id, placeId, placeName, userId, authorName, rating, createdAt, created_at_ms, data
+              FROM videoReviews
+              WHERE LOWER(placeId) = LOWER(?)
+                AND userId IS NOT NULL AND TRIM(userId) != ''
+              LIMIT 300`,
+        args: [scope.businessId],
+      });
+    } else if (scope.userId) {
+      // Pull this reviewer's captions first, then compare against all reviews
+      const ownRs = await db.execute({
+        sql: `SELECT id, placeId, placeName, userId, authorName, rating, createdAt, created_at_ms, data
+              FROM videoReviews
+              WHERE LOWER(userId) = LOWER(?)
+              LIMIT 100`,
+        args: [scope.userId],
+      });
+      const ownNormSet = new Set<string>();
+      for (const r of ownRs.rows as any[]) {
+        const parsed = safeParseJson<any>(r.data);
+        const norm = normalizeCaptionForDuplicateCheck(parsed?.caption || parsed?.description || parsed?.text);
+        if (norm.length >= 25) ownNormSet.add(norm);
+      }
+      if (ownNormSet.size === 0) return [];
+
+      candidateRs = await db.execute({
+        sql: `SELECT id, placeId, placeName, userId, authorName, rating, createdAt, created_at_ms, data
+              FROM videoReviews
+              WHERE userId IS NOT NULL AND TRIM(userId) != ''
+              ORDER BY COALESCE(created_at_ms, 0) DESC
+              LIMIT 600`,
+        args: [],
+      });
+
+      const groups = new Map<string, any[]>();
+      for (const r of candidateRs.rows as any[]) {
+        const parsed = safeParseJson<any>(r.data);
+        const norm = normalizeCaptionForDuplicateCheck(parsed?.caption || parsed?.description || parsed?.text);
+        if (norm.length >= 25 && ownNormSet.has(norm)) {
+          if (!groups.has(norm)) groups.set(norm, []);
+          groups.get(norm)!.push(r);
+        }
+      }
+      return buildDuplicateCaptionNotices(groups);
+    } else {
+      return [];
+    }
+
+    const groups = new Map<string, any[]>();
+    for (const r of candidateRs.rows as any[]) {
+      const parsed = safeParseJson<any>(r.data);
+      const norm = normalizeCaptionForDuplicateCheck(parsed?.caption || parsed?.description || parsed?.text);
+      if (norm.length < 25) continue;
+      if (!groups.has(norm)) groups.set(norm, []);
+      groups.get(norm)!.push(r);
+    }
+    return buildDuplicateCaptionNotices(groups);
+  } catch {
+    return [];
+  }
+}
+
+function buildDuplicateCaptionNotices(groups: Map<string, any[]>): LiveIntegrityNotice[] {
+  const notices: LiveIntegrityNotice[] = [];
+  for (const [normText, rows] of groups.entries()) {
+    const distinctUsers = new Map<string, any>();
+    const distinctBiz = new Map<string, { businessId: string; businessName: string }>();
+    const times: number[] = [];
+
+    for (const r of rows) {
+      const uid = String(r.userId || "").trim();
+      if (!uid) continue;
+      if (!distinctUsers.has(uid.toLowerCase())) distinctUsers.set(uid.toLowerCase(), r);
+      const pid = String(r.placeId || "").trim();
+      if (pid && !distinctBiz.has(pid.toLowerCase())) {
+        distinctBiz.set(pid.toLowerCase(), {
+          businessId: pid,
+          businessName: String(r.placeName || pid).trim(),
+        });
+      }
+      const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
+      if (ms > 0) times.push(ms);
+    }
+
+    if (distinctUsers.size < 2) continue;
+
+    const spanMs = times.length >= 2 ? Math.max(...times) - Math.min(...times) : 0;
+    const snippet = normText.length > 72 ? `${normText.slice(0, 72)}…` : normText;
+
+    notices.push({
+      id: `live_rule_e_dup_${crypto.createHash("sha1").update(normText).digest("hex").slice(0, 10)}`,
+      ruleCode: "rule_e_duplicate_caption",
+      severity: distinctUsers.size >= 3 ? "alert" : "warning",
+      title: "Duplicate Caption Notice",
+      summary: `${distinctUsers.size} separate accounts posted identical review text ("${snippet}") across ${distinctBiz.size} ${distinctBiz.size === 1 ? "business" : "businesses"}.`,
+      windowLabel: spanMs > 0 ? formatOverlapWindowLabel(spanMs) : "Exact match",
+      evidenceBusinesses: Array.from(distinctBiz.values()).slice(0, 6),
+      evidenceReviewers: Array.from(distinctUsers.values())
+        .slice(0, 8)
+        .map((r) => ({
+          userId: String(r.userId),
+          handle: sanitizePublicHandle(r.authorName, String(r.userId)),
+          rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+        })),
+      evidenceReviewIds: rows.map((r) => String(r.id)).slice(0, 12),
+    });
+
+    if (notices.length >= 2) break;
+  }
+  return notices;
 }
 
 /**
@@ -2822,15 +3158,24 @@ export async function queryLiveBusinessCoReviewerNetworkOverlap(
       });
     }
 
+    const seedUserIds = Array.from(
+      new Set(overlaps.flatMap((m) => m.reviewers.map((r) => r.userId)))
+    );
+    const networkMatrix =
+      seedUserIds.length >= 2
+        ? await buildConnectedCoReviewerNetworkMatrix(db, seedUserIds, cleanBizId)
+        : null;
+
     return {
       checkedReviewsCount,
       totalOverlappingBusinesses: overlaps.length,
       overlaps,
+      networkMatrix,
       checkedAt,
     };
   } catch (err: any) {
     console.warn("[Integrity] Co-Reviewer Network Overlap business query warning:", err?.message || err);
-    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], networkMatrix: null, checkedAt };
   }
 }
 
@@ -2996,15 +3341,24 @@ export async function queryLiveReviewerCoReviewerNetworkOverlap(
       });
     }
 
+    const seedUserIds = Array.from(
+      new Set(overlaps.flatMap((m) => m.reviewers.map((r) => r.userId)))
+    );
+    const networkMatrix =
+      seedUserIds.length >= 2
+        ? await buildConnectedCoReviewerNetworkMatrix(db, seedUserIds, null)
+        : null;
+
     return {
       checkedReviewsCount,
       totalOverlappingBusinesses: distinctOtherBizIds.size,
       overlaps,
+      networkMatrix,
       checkedAt,
     };
   } catch (err: any) {
     console.warn("[Integrity] Co-Reviewer Network Overlap reviewer query warning:", err?.message || err);
-    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], networkMatrix: null, checkedAt };
   }
 }
 
@@ -3037,7 +3391,12 @@ export async function getUserIntegrityTimeline(
   const resolvedUserId = userRow?.id ? String(userRow.id) : cleanId;
   const homeCity = userRow?.home_city || userData?.homeCity || userData?.home_city || userData?.city || null;
   const homeCountry = userRow?.home_country || userData?.homeCountry || userData?.home_country || userData?.country || null;
-  const passkeyVerified = Boolean(userData?.passkeyProtected || userData?.isVerified);
+  let passkeyVerified = Boolean(
+    userData?.passkeyProtected ||
+      userData?.isVerified ||
+      String(userData?.status || "").toLowerCase() === "verified" ||
+      (Array.isArray(userData?.passkeyCredentials) && userData.passkeyCredentials.length > 0)
+  );
 
   const resolvedUserName = String(userRow?.name || userData?.name || "").trim();
   const resolvedUserHandle = String(userData?.handle || "").replace(/^@+/, "").trim();
@@ -3121,6 +3480,15 @@ export async function getUserIntegrityTimeline(
   }
 
   const rows = Array.from(rowById.values());
+  if (!passkeyVerified) {
+    for (const r of rows) {
+      const parsed = typeof r.data === "string" ? safeParseJson<any>(r.data) : r.data;
+      if (parsed?.author?.passkeyProtected || parsed?.author?.isVerified || parsed?.passkeyProtected) {
+        passkeyVerified = true;
+        break;
+      }
+    }
+  }
   const placeIds = rows.map((r) => String(r.placeId || "")).filter(Boolean);
   const placeMap = await fetchPlaceMetaMap(db, placeIds);
 
@@ -3327,16 +3695,20 @@ export async function getUserIntegrityTimeline(
     resolvedUserId
   );
 
-  // Run LIVE BunnyDB detection across Rules A, B, C, D + Co-Reviewer Network Overlap for this reviewer profile
+  // Run LIVE BunnyDB detection across Rules A, B, C, D, E + Co-Reviewer Network Overlap for this reviewer profile
   const userReviewedBizIds = Array.from(new Set(enriched.map((e) => e.businessId).filter(Boolean)));
-  const [ruleBResult, handleHistory, ruleD2Notices, coReviewerNetworkOverlap] = await Promise.all([
+  const [ruleBResult, handleHistory, ruleD2Notices, coReviewerNetworkOverlap, ruleENotices] = await Promise.all([
     detectLiveRuleBCoReviewerCluster(db, { targetUserIds: matchTerms }),
     getHandleHistoryForUser(db, resolvedUserId),
     detectLiveRuleD2ReciprocalTrading(db, { userId: resolvedUserId }),
     queryLiveReviewerCoReviewerNetworkOverlap(db, userReviewedBizIds),
+    detectLiveRuleEDuplicateCaptions(db, { userId: resolvedUserId }),
   ]);
 
   const liveNotices: LiveIntegrityNotice[] = [];
+  for (const n of ruleENotices) {
+    liveNotices.push(n);
+  }
 
   // Rule C: Impossible Travel notices computed live from verified physical timeline pairs
   for (let i = 0; i < enriched.length - 1; i++) {

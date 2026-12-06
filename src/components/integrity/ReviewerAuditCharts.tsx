@@ -432,8 +432,8 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
           <button
             type="button"
             onClick={onExpandFullView}
-            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Open centered Full Audit View"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10.5px] font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Open Full Audit View"
           >
             <Maximize2 className="w-3 h-3 shrink-0" />
             <span>Full View</span>

@@ -120,7 +120,8 @@ export type IntegrityRuleCode =
   | 'rule_b_co_reviewer_ring'
   | 'rule_c_impossible_travel'
   | 'rule_d_review_bomb'
-  | 'rule_d_reciprocal_trading';
+  | 'rule_d_reciprocal_trading'
+  | 'rule_e_duplicate_caption';
 
 export interface LiveNoticeEvidenceBusiness {
   businessId: string;
@@ -197,10 +198,47 @@ export interface CoReviewerNetworkOverlapMatch {
   reviewers: CoReviewerNetworkOverlapReviewer[];
 }
 
+export interface CoReviewerMatrixBusiness {
+  businessId: string;
+  businessName: string;
+  location: string | null;
+  category: string | null;
+  sharedReviewerCount: number;
+  isPrimary?: boolean;
+}
+
+export interface CoReviewerMatrixCell {
+  businessId: string;
+  rating: number;
+  reviewedAt: string;
+}
+
+export interface CoReviewerMatrixRow {
+  userId: string;
+  handle: string;
+  businessesHitCount: number;
+  extremeRatingPct: number;
+  cells: Record<string, CoReviewerMatrixCell>;
+}
+
+export interface CoReviewerNetworkMatrix {
+  businesses: CoReviewerMatrixBusiness[];
+  reviewers: CoReviewerMatrixRow[];
+  distinctCitiesCount: number;
+  distinctCountriesCount: number;
+  distinctCategoriesCount: number;
+  windowLabel: string;
+  earliestTimestamp: string;
+  latestTimestamp: string;
+  isMultiLocation: boolean;
+  isMultiIndustry: boolean;
+}
+
 export interface CoReviewerNetworkOverlapReport {
   checkedReviewsCount: number;
   totalOverlappingBusinesses: number;
   overlaps: CoReviewerNetworkOverlapMatch[];
+  networkMatrix?: CoReviewerNetworkMatrix | null;
   checkedAt: string;
 }
 

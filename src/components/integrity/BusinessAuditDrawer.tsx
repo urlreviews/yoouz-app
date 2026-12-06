@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   ShieldCheck,
@@ -8,6 +9,8 @@ import {
   Globe2,
   KeyRound,
   CheckCircle2,
+  BarChart3,
+  Network,
 } from "lucide-react";
 import type { BusinessIntegritySummary } from "../../types/integrity";
 import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
@@ -24,12 +27,13 @@ interface BusinessAuditDrawerProps {
 }
 
 /**
- * Centered Obsidian Business Public Audit Drawer for `/reviews/[business]`.
- * Displays live Bunny Database analytics:
- * 1. Review velocity over time (24h / 7d / 30d + 12-week pure-SVG histogram)
- * 2. Passkey-verified reviewer percentage
- * 3. Reviewer home location spread vs. verified venue location
- * 4. Active Rules A / B / D notices with clickable co-reviewer & overlapping business evidence
+ * Centered Obsidian Business Public Audit Modal (Desktop) & Tabbed Bottom Sheet (Mobile).
+ * Displays live transparency analytics:
+ * 1. Plain-English 3-second verdict banner
+ * 2. Review velocity over time (24h / 7d / 30d + 12-week pure-SVG histogram)
+ * 3. Passkey-verified reviewer percentage
+ * 4. Reviewer home location spread vs. verified venue location
+ * 5. Co-Reviewer Network Overlap matrix + automated integrity checks
  */
 export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   isOpen,
@@ -40,8 +44,19 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   onSelectBusiness,
   onSelectReviewer,
 }) => {
+  const [mobileTab, setMobileTab] = useState<"overview" | "checks">("overview");
+
+  const liveNotices = summary?.liveNotices || [];
+  const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
+  const hasNotices =
+    liveNotices.length > 0 ||
+    networkOverlaps.length > 0 ||
+    Boolean(summary?.clusterStatus?.detected);
+
   useEffect(() => {
     if (!isOpen) return;
+    // On mobile, if unusual activity or shared reviewer overlap is detected, open directly to Overlap & Checks
+    setMobileTab(hasNotices ? "checks" : "overview");
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
@@ -50,20 +65,16 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, hasNotices]);
 
   if (!isOpen) return null;
 
-  const liveNotices = summary?.liveNotices || [];
-  const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
-  const hasNotices =
-    liveNotices.length > 0 ||
-    networkOverlaps.length > 0 ||
-    Boolean(summary?.clusterStatus?.detected);
   const hasHighAlert =
     liveNotices.some((n) => n.severity === "alert") ||
     networkOverlaps.some((m) => m.sharedReviewerCount >= 3 || m.windowLabel === "within 24h");
-  const totalAlertCount = liveNotices.length + (liveNotices.some((n) => n.ruleCode === "rule_b_co_reviewer_ring") ? 0 : networkOverlaps.length);
+  const totalAlertCount =
+    liveNotices.length +
+    (liveNotices.some((n) => n.ruleCode === "rule_b_co_reviewer_ring") ? 0 : networkOverlaps.length);
   const series = summary?.activitySeries || [];
   const maxBar = Math.max(1, ...series.map((p) => p.totalCount));
   const totalReviews = summary?.totalReviewCount || 0;
@@ -71,6 +82,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   const passkeyPct = summary?.passkeyVerifiedPct || 0;
   const spread = summary?.reviewerLocationSpread;
   const velocity = summary?.velocityStats;
+  const checkedReviewsCount = summary?.coReviewerNetworkOverlap?.checkedReviewsCount ?? 0;
 
   const venueLabel =
     summary?.venueMode === "online"
@@ -86,23 +98,28 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   const unknownPct =
     totalReviews > 0 && spread ? Math.round((spread.unverifiedHomeCount / totalReviews) * 100) : 0;
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`${businessName} public review audit`}
-      className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-md flex items-end md:items-center justify-center p-0 md:p-6 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex items-end md:items-center justify-center p-0 md:p-6 animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div
-        className="w-full md:max-w-4xl h-[90dvh] md:h-[84vh] md:max-h-[800px] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.1] shadow-[0_32px_96px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
+        className="w-full md:max-w-4xl h-[92dvh] md:h-[85vh] md:max-h-[820px] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.12] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Subtle Mobile Drag Handle */}
+        <div className="md:hidden pt-2.5 pb-1 flex justify-center bg-[#070709] shrink-0">
+          <div className="w-9 h-1 rounded-full bg-white/15" />
+        </div>
+
         {/* Top Modal Header */}
-        <header className="px-5 md:px-6 py-4 border-b border-white/[0.08] bg-[#070709] flex items-center justify-between gap-3 shrink-0">
+        <header className="px-4 sm:px-6 py-3.5 md:py-4 border-b border-white/[0.08] bg-[#070709] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-semibold text-white truncate tracking-tight">
+              <h2 className="text-sm sm:text-base font-semibold text-white truncate tracking-tight">
                 {summary?.businessName || businessName}
               </h2>
               <span
@@ -131,7 +148,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-400 mt-1 tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-zinc-400 mt-1 tabular-nums">
               <span className="inline-flex items-center gap-1">
                 {summary?.venueMode === "online" ? (
                   <Globe2 className="w-3 h-3 text-zinc-500 shrink-0" />
@@ -166,13 +183,103 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           </button>
         </header>
 
-        {/* Body: 2-Column Split on Desktop, Single Unified Scroll on Mobile */}
-        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]">
+        {/* Plain-English 3-Second At-a-Glance Verdict Banner */}
+        {!loading && summary && (
+          <div
+            className={`px-4 sm:px-6 py-2.5 border-b border-white/[0.07] shrink-0 flex items-start sm:items-center gap-2.5 text-xs ${
+              hasNotices
+                ? hasHighAlert
+                  ? "bg-red-500/[0.09] text-red-100"
+                  : "bg-amber-500/[0.09] text-amber-100"
+                : "bg-emerald-500/[0.06] text-emerald-100"
+            }`}
+          >
+            {hasNotices ? (
+              <AlertTriangle
+                className={`w-4 h-4 shrink-0 mt-0.5 sm:mt-0 ${
+                  hasHighAlert ? "text-red-400" : "text-amber-400"
+                }`}
+              />
+            ) : (
+              <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <p className="leading-snug text-[11.5px] sm:text-xs">
+              {hasNotices ? (
+                <>
+                  <span className="font-semibold">
+                    {totalAlertCount || 1}{" "}
+                    {(totalAlertCount || 1) === 1
+                      ? "unusual activity pattern detected."
+                      : "unusual activity patterns detected."}
+                  </span>{" "}
+                  <span className="text-zinc-300">
+                    Inspect the highlighted businesses, reviewers, and timestamps below. Every live
+                    photo remains visible so you can decide.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-emerald-200">
+                    All 5 automated checks passed.
+                  </span>{" "}
+                  <span className="text-zinc-300">
+                    No shared reviewer rings, rating bursts, or duplicate captions found across{" "}
+                    {checkedReviewsCount.toLocaleString()} live reviews.
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {/* Mobile Segmented Switcher (Zero Nested Scrolling on Phones) */}
+        <div className="md:hidden px-4 py-2.5 border-b border-white/[0.07] bg-[#070709] shrink-0">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 border border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setMobileTab("overview")}
+              className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                mobileTab === "overview"
+                  ? "bg-white text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              <span>Overview</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileTab("checks")}
+              className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                mobileTab === "checks"
+                  ? "bg-white text-zinc-950 font-semibold"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Network className="w-3.5 h-3.5 shrink-0" />
+              <span>Overlap &amp; Checks</span>
+              {hasNotices && (
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    hasHighAlert ? "bg-red-500" : "bg-amber-400"
+                  }`}
+                />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Body: 2-Column Split on Desktop, Single Clean Active Tab on Mobile */}
+        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 md:divide-x divide-white/[0.07] overflow-hidden">
           {/* Left Column: Velocity + Passkey Verification + Reviewer Location Spread */}
-          <div className="md:col-span-6 md:min-h-0 md:overflow-y-auto p-5 space-y-4 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+          <div
+            className={`${
+              mobileTab === "overview" ? "flex-1 block" : "hidden"
+            } md:block md:col-span-6 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent`}
+          >
             {loading && !summary ? (
               <div className="py-12 text-center text-xs text-zinc-400">
-                Running live Bunny Database audit...
+                Loading public audit...
               </div>
             ) : (
               <>
@@ -183,7 +290,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                       <Activity className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                       <span>Review Velocity Over Time</span>
                     </div>
-                    <span className="text-[10px] text-zinc-500">12-week live query</span>
+                    <span className="text-[10px] text-zinc-500">12-week history</span>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 tabular-nums">
@@ -284,7 +391,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                     />
                   </div>
                   <p className="text-[11px] text-zinc-400 leading-relaxed">
-                    Share of live photo reviews backed by hardware WebAuthn Passkeys.
+                    Share of photo reviews from Passkey-verified accounts.
                   </p>
                 </div>
 
@@ -360,20 +467,28 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
             )}
           </div>
 
-          {/* Right Column: Live Pattern Notices (Rules A, B, D) + Clickable Evidence */}
-          <div className="md:col-span-6 md:min-h-0 md:overflow-y-auto p-5 space-y-4 bg-[#050506] scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+          {/* Right Column: Network Overlap + Pattern Notices + Integrity Checks */}
+          <div
+            className={`${
+              mobileTab === "checks" ? "flex-1 block" : "hidden"
+            } md:block md:col-span-6 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#050506] scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent`}
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Live Coordination &amp; Burst Audit
+                Activity &amp; Pattern Audit
               </div>
               {summary?.checkedAt && (
                 <span className="text-[10px] text-zinc-500 font-mono">
-                  Checked {new Date(summary.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  Updated{" "}
+                  {new Date(summary.checkedAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
                 </span>
               )}
             </div>
 
-            {/* Dedicated Co-Reviewer Network Overlap Card (Live Bunny DB SQL Check) */}
+            {/* Dedicated Co-Reviewer Network Overlap Card */}
             <CoReviewerNetworkOverlapCard
               report={summary?.coReviewerNetworkOverlap}
               contextLabel={summary?.businessName || businessName}
@@ -387,45 +502,50 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
               }}
             />
 
-            {/* Same-Day Rating Bursts (Rule A / D1), Cluster Rings & Reciprocal Review Swaps (Rule D2) */}
-            <LiveIntegrityNoticesPanel
-              notices={liveNotices}
-              clusterStatus={summary?.clusterStatus}
-              onSelectBusiness={(bizId, bizName) => {
-                onClose();
-                onSelectBusiness?.(bizId, bizName);
-              }}
-              onSelectReviewer={(uid, handle) => {
-                onClose();
-                onSelectReviewer?.(uid, handle);
-              }}
-            />
+            {/* Active Pattern Notices (shown whenever any burst, cluster, or reciprocal swap is flagged) */}
+            {(liveNotices.length > 0 || Boolean(summary?.clusterStatus?.detected)) && (
+              <LiveIntegrityNoticesPanel
+                notices={liveNotices}
+                clusterStatus={summary?.clusterStatus}
+                onSelectBusiness={(bizId, bizName) => {
+                  onClose();
+                  onSelectBusiness?.(bizId, bizName);
+                }}
+                onSelectReviewer={(uid, handle) => {
+                  onClose();
+                  onSelectReviewer?.(uid, handle);
+                }}
+              />
+            )}
 
-            {/* Transparent Checklist of All Live Rules Evaluated */}
+            {/* Transparent Checklist of Automated Integrity Checks */}
             <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/45 p-4 space-y-2.5">
-              <div className="text-[11px] font-semibold text-zinc-200">
-                Automated Rules Evaluated Live
-              </div>
+              <div className="text-[11px] font-semibold text-zinc-200">Integrity Checks</div>
               {[
                 {
                   code: "network_overlap",
-                  label: "Co-Reviewer Network Overlap (2+ shared reviewers across other businesses)",
+                  label: "Shared Reviewer Overlap (2+ reviewers across other businesses)",
                   triggered: networkOverlaps.length > 0,
                 },
                 {
                   code: "rule_a_synchronized_activity",
-                  label: "Same-Day Rating Bursts (3+ matching 5★ or 1★ reviews within 24h & out-of-region check)",
+                  label: "Same-Day Rating Bursts (3+ matching 5★ or 1★ reviews in 24h)",
                   triggered: liveNotices.some((n) => n.ruleCode === "rule_a_synchronized_activity"),
                 },
                 {
                   code: "rule_d_review_bomb",
-                  label: "1★ Review-Bomb Spike (3+ new/out-of-region accounts within 24h)",
+                  label: "1★ Review-Bomb Spike (3+ new or out-of-region accounts in 24h)",
                   triggered: liveNotices.some((n) => n.ruleCode === "rule_d_review_bomb"),
                 },
                 {
                   code: "rule_d_reciprocal_trading",
-                  label: "Reciprocal Review Swaps (claimed business accounts trading 5★ reviews)",
+                  label: "Reciprocal Review Swaps (claimed businesses trading 5★ reviews)",
                   triggered: liveNotices.some((n) => n.ruleCode === "rule_d_reciprocal_trading"),
+                },
+                {
+                  code: "rule_e_duplicate_caption",
+                  label: "Duplicate Caption Check (identical review text across separate accounts)",
+                  triggered: liveNotices.some((n) => n.ruleCode === "rule_e_duplicate_caption"),
                 },
               ].map((rule) => {
                 const triggered = rule.triggered;
@@ -461,4 +581,8 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined"
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };
