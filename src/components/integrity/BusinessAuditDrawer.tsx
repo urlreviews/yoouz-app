@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { BusinessIntegritySummary } from "../../types/integrity";
 import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
+import { CoReviewerNetworkOverlapCard } from "./CoReviewerNetworkOverlapCard";
 
 interface BusinessAuditDrawerProps {
   isOpen: boolean;
@@ -54,8 +55,15 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   if (!isOpen) return null;
 
   const liveNotices = summary?.liveNotices || [];
-  const hasNotices = liveNotices.length > 0 || Boolean(summary?.clusterStatus?.detected);
-  const hasHighAlert = liveNotices.some((n) => n.severity === "alert");
+  const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
+  const hasNotices =
+    liveNotices.length > 0 ||
+    networkOverlaps.length > 0 ||
+    Boolean(summary?.clusterStatus?.detected);
+  const hasHighAlert =
+    liveNotices.some((n) => n.severity === "alert") ||
+    networkOverlaps.some((m) => m.sharedReviewerCount >= 3 || m.windowLabel === "within 24h");
+  const totalAlertCount = liveNotices.length + (liveNotices.some((n) => n.ruleCode === "rule_b_co_reviewer_ring") ? 0 : networkOverlaps.length);
   const series = summary?.activitySeries || [];
   const maxBar = Math.max(1, ...series.map((p) => p.totalCount));
   const totalReviews = summary?.totalReviewCount || 0;
@@ -110,8 +118,8 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                   <>
                     <AlertTriangle className="w-3 h-3 shrink-0" />
                     <span>
-                      {liveNotices.length || 1}{" "}
-                      {(liveNotices.length || 1) === 1 ? "Active Notice" : "Active Notices"}
+                      {totalAlertCount || 1}{" "}
+                      {(totalAlertCount || 1) === 1 ? "Active Notice" : "Active Notices"}
                     </span>
                   </>
                 ) : (
@@ -365,6 +373,21 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
               )}
             </div>
 
+            {/* Dedicated Co-Reviewer Network Overlap Card (Live Bunny DB SQL Check) */}
+            <CoReviewerNetworkOverlapCard
+              report={summary?.coReviewerNetworkOverlap}
+              contextLabel={summary?.businessName || businessName}
+              onSelectBusiness={(bizId, bizName) => {
+                onClose();
+                onSelectBusiness?.(bizId, bizName);
+              }}
+              onSelectReviewer={(uid, handle) => {
+                onClose();
+                onSelectReviewer?.(uid, handle);
+              }}
+            />
+
+            {/* Same-Day Rating Bursts (Rule A / D1), Cluster Rings & Reciprocal Review Swaps (Rule D2) */}
             <LiveIntegrityNoticesPanel
               notices={liveNotices}
               clusterStatus={summary?.clusterStatus}
@@ -385,23 +408,27 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
               </div>
               {[
                 {
-                  code: "rule_a_synchronized_activity",
-                  label: "Rule A · Same-Day Synchronized Rating Burst (3+ accounts / 24h)",
+                  code: "network_overlap",
+                  label: "Co-Reviewer Network Overlap (2+ shared reviewers across other businesses)",
+                  triggered: networkOverlaps.length > 0,
                 },
                 {
-                  code: "rule_b_co_reviewer_ring",
-                  label: "Rule B · Cross-Location Co-Reviewer Cluster (3+ accounts × 2+ businesses)",
+                  code: "rule_a_synchronized_activity",
+                  label: "Same-Day Rating Bursts (3+ matching 5★ or 1★ reviews within 24h & out-of-region check)",
+                  triggered: liveNotices.some((n) => n.ruleCode === "rule_a_synchronized_activity"),
                 },
                 {
                   code: "rule_d_review_bomb",
-                  label: "Rule D1 · 1★ Review-Bomb Spike (3+ new/out-of-region accounts / 24h)",
+                  label: "1★ Review-Bomb Spike (3+ new/out-of-region accounts within 24h)",
+                  triggered: liveNotices.some((n) => n.ruleCode === "rule_d_review_bomb"),
                 },
                 {
                   code: "rule_d_reciprocal_trading",
-                  label: "Rule D2 · Reciprocal Claimed-Business 5★ Exchange",
+                  label: "Reciprocal Review Swaps (claimed business accounts trading 5★ reviews)",
+                  triggered: liveNotices.some((n) => n.ruleCode === "rule_d_reciprocal_trading"),
                 },
               ].map((rule) => {
-                const triggered = liveNotices.some((n) => n.ruleCode === rule.code);
+                const triggered = rule.triggered;
                 return (
                   <div
                     key={rule.code}

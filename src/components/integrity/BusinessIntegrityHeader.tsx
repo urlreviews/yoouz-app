@@ -79,8 +79,10 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
   const totalFlagged = effectiveExcluded + effectiveFlaggedSoft;
   const cluster = summary?.clusterStatus;
   const liveNotices = summary?.liveNotices || [];
+  const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
   const hasNotice = Boolean(
     liveNotices.length > 0 ||
+      networkOverlaps.length > 0 ||
       summary?.activeAlertType ||
       summary?.hasSixtyMinuteSpike ||
       cluster?.detected ||
@@ -103,7 +105,7 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
                 Public Audit
               </span>
               <span className="text-[11px] text-zinc-500 truncate">
-                · No coordinated cluster detected
+                · 0 shared reviewer overlaps
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0 text-[11px] text-zinc-400 tabular-nums">
@@ -131,10 +133,15 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
   }
 
   const primaryNotice = liveNotices[0] || null;
-  const isHighAlert = liveNotices.some((n) => n.severity === "alert");
+  const primaryOverlap = networkOverlaps[0] || null;
+  const isHighAlert =
+    liveNotices.some((n) => n.severity === "alert") ||
+    networkOverlaps.some((m) => m.sharedReviewerCount >= 3 || m.windowLabel === "within 24h");
   const alertHeadline =
     primaryNotice?.title ||
-    (summary?.hasSixtyMinuteSpike || summary?.activeAlertType === "velocity_burst"
+    (primaryOverlap
+      ? "Co-Reviewer Network Overlap"
+      : summary?.hasSixtyMinuteSpike || summary?.activeAlertType === "velocity_burst"
       ? "Unusual Review Spike"
       : cluster?.detected || summary?.activeAlertType === "reviewer_ring_overlap"
       ? "Shared Reviewer Cluster"
@@ -142,7 +149,9 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
 
   const alertSubline =
     primaryNotice?.summary ||
-    (cluster?.detected
+    (primaryOverlap
+      ? primaryOverlap.summarySentence
+      : cluster?.detected
       ? cluster.summaryText
       : effectiveExcluded > 0
       ? `${effectiveExcluded} ${effectiveExcluded === 1 ? "photo" : "photos"} excluded from star score · All live photos remain visible`

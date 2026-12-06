@@ -172,6 +172,38 @@ export interface BusinessVelocityStats {
   avgRatingAll: number;
 }
 
+export interface CoReviewerNetworkOverlapReviewer {
+  userId: string;
+  handle: string;
+  sourceRating?: number;
+  otherRating?: number;
+  sourceReviewedAt?: string;
+  otherReviewedAt?: string;
+}
+
+export interface CoReviewerNetworkOverlapMatch {
+  sourceBusinessId: string;
+  sourceBusinessName: string;
+  sourceLocation?: string | null;
+  otherBusinessId: string;
+  otherBusinessName: string;
+  otherLocation?: string | null;
+  sharedReviewerCount: number;
+  isCrossLocation: boolean;
+  windowLabel: string;
+  earliestTimestamp: string;
+  latestTimestamp: string;
+  summarySentence: string;
+  reviewers: CoReviewerNetworkOverlapReviewer[];
+}
+
+export interface CoReviewerNetworkOverlapReport {
+  checkedReviewsCount: number;
+  totalOverlappingBusinesses: number;
+  overlaps: CoReviewerNetworkOverlapMatch[];
+  checkedAt: string;
+}
+
 export interface CoReviewerClusterStatus {
   detected: boolean;
   overlappingAccountCount: number;
@@ -201,6 +233,7 @@ export interface BusinessIntegritySummary {
   burstSummary: VelocityBurstProof | null;
   overlapSummary: ReviewerRingProof | null;
   clusterStatus?: CoReviewerClusterStatus;
+  coReviewerNetworkOverlap?: CoReviewerNetworkOverlapReport;
   liveNotices?: LiveIntegrityNotice[];
   hasSixtyMinuteSpike?: boolean;
   activitySeries?: BusinessActivityPoint[];
@@ -276,6 +309,7 @@ export interface UserIntegrityTimelineResponse {
   topLocations: UserTimelineLocationCount[];
   entries: UserTimelineEntry[];
   clusterStatus: CoReviewerClusterStatus;
+  coReviewerNetworkOverlap?: CoReviewerNetworkOverlapReport;
   liveNotices: LiveIntegrityNotice[];
   handleHistory: HandleHistoryRecord[];
   originalHandle: string | null;

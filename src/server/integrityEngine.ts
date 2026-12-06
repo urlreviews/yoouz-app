@@ -6,6 +6,9 @@ import type {
   BusinessLocationSpreadItem,
   BusinessReviewerLocationSpread,
   CoReviewerClusterStatus,
+  CoReviewerNetworkOverlapMatch,
+  CoReviewerNetworkOverlapReport,
+  CoReviewerNetworkOverlapReviewer,
   EntityType,
   HandleHistoryRecord,
   ImpossibleTravelProof,
@@ -2506,10 +2509,15 @@ export async function getBusinessIntegrityDetails(
       .slice(0, 6) as BusinessLocationSpreadItem[],
   };
 
-  // Run LIVE BunnyDB detection for Rules A, B, D1, and D2 in parallel
-  const [ruleBResult, ruleD2Notices] = await Promise.all([
+  // Run LIVE BunnyDB detection for Rules A, B, D1, D2 + Co-Reviewer Network Overlap in parallel
+  const [ruleBResult, ruleD2Notices, coReviewerNetworkOverlap] = await Promise.all([
     detectLiveRuleBCoReviewerCluster(db, { targetBusinessId: cleanBizId }),
     detectLiveRuleD2ReciprocalTrading(db, { businessId: cleanBizId }),
+    queryLiveBusinessCoReviewerNetworkOverlap(db, cleanBizId, {
+      businessName,
+      venueCity,
+      venueCountry,
+    }),
   ]);
 
   const ruleANotice = evaluateRuleASynchronizedActivity(
@@ -2607,12 +2615,397 @@ export async function getBusinessIntegrityDetails(
     burstSummary,
     overlapSummary,
     clusterStatus: ruleBResult.clusterStatus,
+    coReviewerNetworkOverlap,
     liveNotices,
     hasSixtyMinuteSpike: Boolean(burstSummary && burstSummary.burstWindowHours <= 1),
     activitySeries: points,
     checkedAt,
     updatedAt: checkedAt,
   };
+}
+
+function formatOverlapWindowLabel(spanMs: number): string {
+  const hours = Math.max(1, Math.ceil(spanMs / (60 * 60 * 1000)));
+  if (hours <= 24) return "within 24h";
+  if (hours <= 48) return "within 48h";
+  if (hours <= 72) return "within 72h";
+  const days = Math.max(1, Math.ceil(hours / 24));
+  return `within ${days}d`;
+}
+
+function formatVenueLocationLabel(city?: string | null, country?: string | null): string | null {
+  const c = String(city || "").trim();
+  const co = String(country || "").trim();
+  const cleanCity = c && c.toLowerCase() !== "online" ? c : "";
+  const cleanCountry = co && co.toLowerCase() !== "online" ? co : "";
+  if (cleanCity && cleanCountry) return `${cleanCity}, ${cleanCountry}`;
+  return cleanCity || cleanCountry || null;
+}
+
+function areDifferentLocations(
+  cityA?: string | null,
+  countryA?: string | null,
+  cityB?: string | null,
+  countryB?: string | null
+): boolean {
+  const cA = String(cityA || "").trim().toLowerCase();
+  const cB = String(cityB || "").trim().toLowerCase();
+  const coA = String(countryA || "").trim().toLowerCase();
+  const coB = String(countryB || "").trim().toLowerCase();
+  if (coA && coB && coA !== coB) return true;
+  if (cA && cB && cA !== "online" && cB !== "online" && cA !== cB) return true;
+  return false;
+}
+
+/**
+ * Live SQL self-join against Bunny Database answering:
+ * "Do any of the reviewers who reviewed Business A also appear together reviewing Business B?"
+ * Triggers visibly whenever >= 2 distinct reviewers overlap across another business.
+ */
+export async function queryLiveBusinessCoReviewerNetworkOverlap(
+  db: Client,
+  businessId: string,
+  sourceMeta: {
+    businessName: string;
+    venueCity?: string | null;
+    venueCountry?: string | null;
+  }
+): Promise<CoReviewerNetworkOverlapReport> {
+  const checkedAt = new Date().toISOString();
+  const cleanBizId = String(businessId || "").trim();
+  let checkedReviewsCount = 0;
+
+  try {
+    const countRs = await db.execute({
+      sql: `SELECT COUNT(*) AS total FROM videoReviews`,
+      args: [],
+    });
+    checkedReviewsCount = Number((countRs.rows[0] as any)?.total || 0);
+  } catch {}
+
+  if (!cleanBizId) {
+    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+  }
+
+  try {
+    const overlapRs = await db.execute({
+      sql: `SELECT
+              LOWER(r2.placeId) AS other_business_id,
+              COALESCE(p.name, MAX(r2.placeName), r2.placeId) AS other_business_name,
+              p.city AS other_city,
+              p.country AS other_country,
+              COUNT(DISTINCT r2.userId) AS shared_reviewer_count,
+              MIN(COALESCE(r2.created_at_ms, CAST(strftime('%s', r2.createdAt) AS INTEGER) * 1000)) AS earliest_ms,
+              MAX(COALESCE(r2.created_at_ms, CAST(strftime('%s', r2.createdAt) AS INTEGER) * 1000)) AS latest_ms
+            FROM videoReviews r1
+            INNER JOIN videoReviews r2
+              ON r1.userId = r2.userId
+              AND LOWER(r1.placeId) != LOWER(r2.placeId)
+            LEFT JOIN places p
+              ON LOWER(p.id) = LOWER(r2.placeId)
+            WHERE LOWER(r1.placeId) = LOWER(?)
+              AND r1.userId IS NOT NULL AND TRIM(r1.userId) != ''
+              AND r2.placeId IS NOT NULL AND TRIM(r2.placeId) != ''
+            GROUP BY LOWER(r2.placeId)
+            HAVING COUNT(DISTINCT r2.userId) >= 2
+            ORDER BY shared_reviewer_count DESC, latest_ms DESC
+            LIMIT 25`,
+      args: [cleanBizId],
+    });
+
+    if (overlapRs.rows.length === 0) {
+      return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+    }
+
+    const otherBizIds = overlapRs.rows
+      .map((r: any) => String(r.other_business_id || "").trim())
+      .filter(Boolean);
+    const otherPh = otherBizIds.map(() => "LOWER(?)").join(",");
+
+    const detailsRs = await db.execute({
+      sql: `SELECT
+              r1.userId AS user_id,
+              COALESCE(u.name, r1.authorName, r2.authorName) AS raw_name,
+              LOWER(r2.placeId) AS other_business_id,
+              r1.rating AS source_rating,
+              r2.rating AS other_rating,
+              r1.createdAt AS source_created_at,
+              r1.created_at_ms AS source_ms,
+              r2.createdAt AS other_created_at,
+              r2.created_at_ms AS other_ms
+            FROM videoReviews r1
+            INNER JOIN videoReviews r2
+              ON r1.userId = r2.userId
+              AND LOWER(r1.placeId) != LOWER(r2.placeId)
+            LEFT JOIN users u
+              ON u.id = r1.userId
+            WHERE LOWER(r1.placeId) = LOWER(?)
+              AND LOWER(r2.placeId) IN (${otherPh})
+            ORDER BY COALESCE(r2.created_at_ms, 0) DESC
+            LIMIT 250`,
+      args: [cleanBizId, ...otherBizIds],
+    });
+
+    const reviewersByOtherBiz = new Map<string, Map<string, CoReviewerNetworkOverlapReviewer & { minMs: number; maxMs: number }>>();
+    for (const row of detailsRs.rows as any[]) {
+      const obid = String(row.other_business_id || "").trim().toLowerCase();
+      const uid = String(row.user_id || "").trim();
+      if (!obid || !uid) continue;
+
+      const sMs = parseTimestampMs(row.source_created_at, Number(row.source_ms) || null);
+      const oMs = parseTimestampMs(row.other_created_at, Number(row.other_ms) || null);
+      const minMs = Math.min(sMs, oMs);
+      const maxMs = Math.max(sMs, oMs);
+
+      if (!reviewersByOtherBiz.has(obid)) reviewersByOtherBiz.set(obid, new Map());
+      const map = reviewersByOtherBiz.get(obid)!;
+      if (!map.has(uid)) {
+        map.set(uid, {
+          userId: uid,
+          handle: sanitizePublicHandle(row.raw_name, uid),
+          sourceRating: Math.min(5, Math.max(1, Math.round(Number(row.source_rating) || 5))),
+          otherRating: Math.min(5, Math.max(1, Math.round(Number(row.other_rating) || 5))),
+          sourceReviewedAt: new Date(sMs).toISOString(),
+          otherReviewedAt: new Date(oMs).toISOString(),
+          minMs,
+          maxMs,
+        });
+      }
+    }
+
+    const sourceLocation = formatVenueLocationLabel(sourceMeta.venueCity, sourceMeta.venueCountry);
+    const overlaps: CoReviewerNetworkOverlapMatch[] = [];
+
+    for (const row of overlapRs.rows as any[]) {
+      const otherBizId = String(row.other_business_id || "").trim();
+      const otherBizName = String(row.other_business_name || otherBizId).trim();
+      const otherCity = row.other_city ? String(row.other_city) : null;
+      const otherCountry = row.other_country ? String(row.other_country) : null;
+      const otherLocation = formatVenueLocationLabel(otherCity, otherCountry);
+
+      const revEntries = Array.from(reviewersByOtherBiz.get(otherBizId.toLowerCase())?.values() || []);
+      const sharedReviewerCount = Math.max(
+        Number(row.shared_reviewer_count || 0),
+        revEntries.length
+      );
+      if (sharedReviewerCount < 2) continue;
+
+      const allTimes = revEntries.flatMap((r) => [r.minMs, r.maxMs]).filter((n) => Number.isFinite(n) && n > 0);
+      const earliestMs = allTimes.length > 0 ? Math.min(...allTimes) : Number(row.earliest_ms || Date.now());
+      const latestMs = allTimes.length > 0 ? Math.max(...allTimes) : Number(row.latest_ms || earliestMs);
+      const spanMs = Math.max(0, latestMs - earliestMs);
+      const windowLabel = formatOverlapWindowLabel(spanMs);
+      const isCrossLocation = areDifferentLocations(
+        sourceMeta.venueCity,
+        sourceMeta.venueCountry,
+        otherCity,
+        otherCountry
+      );
+
+      const otherDisplay = otherLocation ? `${otherBizName} (${otherLocation})` : otherBizName;
+      const summarySentence = `${sharedReviewerCount} reviewers of ${sourceMeta.businessName} also reviewed ${otherDisplay} ${windowLabel}`;
+
+      overlaps.push({
+        sourceBusinessId: cleanBizId,
+        sourceBusinessName: sourceMeta.businessName,
+        sourceLocation,
+        otherBusinessId: otherBizId,
+        otherBusinessName: otherBizName,
+        otherLocation,
+        sharedReviewerCount,
+        isCrossLocation,
+        windowLabel,
+        earliestTimestamp: new Date(earliestMs).toISOString(),
+        latestTimestamp: new Date(latestMs).toISOString(),
+        summarySentence,
+        reviewers: revEntries.slice(0, 12).map(({ minMs: _a, maxMs: _b, ...clean }) => clean),
+      });
+    }
+
+    return {
+      checkedReviewsCount,
+      totalOverlappingBusinesses: overlaps.length,
+      overlaps,
+      checkedAt,
+    };
+  } catch (err: any) {
+    console.warn("[Integrity] Co-Reviewer Network Overlap business query warning:", err?.message || err);
+    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+  }
+}
+
+/**
+ * Live SQL self-join against Bunny Database for a Reviewer Profile (`/@username`):
+ * Checks every business reviewed by this user to see if >= 2 reviewers of any of those
+ * businesses also appear together reviewing another business (same city or cross-location).
+ */
+export async function queryLiveReviewerCoReviewerNetworkOverlap(
+  db: Client,
+  reviewedBusinessIds: string[]
+): Promise<CoReviewerNetworkOverlapReport> {
+  const checkedAt = new Date().toISOString();
+  let checkedReviewsCount = 0;
+
+  try {
+    const countRs = await db.execute({
+      sql: `SELECT COUNT(*) AS total FROM videoReviews`,
+      args: [],
+    });
+    checkedReviewsCount = Number((countRs.rows[0] as any)?.total || 0);
+  } catch {}
+
+  const cleanIds = Array.from(
+    new Set(reviewedBusinessIds.map((id) => String(id || "").trim().toLowerCase()).filter(Boolean))
+  ).slice(0, 40);
+
+  if (cleanIds.length === 0) {
+    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+  }
+
+  try {
+    const ph = cleanIds.map(() => "LOWER(?)").join(",");
+    const overlapRs = await db.execute({
+      sql: `SELECT
+              LOWER(r1.placeId) AS source_business_id,
+              COALESCE(p1.name, MAX(r1.placeName), r1.placeId) AS source_business_name,
+              p1.city AS source_city,
+              p1.country AS source_country,
+              LOWER(r2.placeId) AS other_business_id,
+              COALESCE(p2.name, MAX(r2.placeName), r2.placeId) AS other_business_name,
+              p2.city AS other_city,
+              p2.country AS other_country,
+              COUNT(DISTINCT r2.userId) AS shared_reviewer_count,
+              MIN(COALESCE(r2.created_at_ms, CAST(strftime('%s', r2.createdAt) AS INTEGER) * 1000)) AS earliest_ms,
+              MAX(COALESCE(r2.created_at_ms, CAST(strftime('%s', r2.createdAt) AS INTEGER) * 1000)) AS latest_ms
+            FROM videoReviews r1
+            INNER JOIN videoReviews r2
+              ON r1.userId = r2.userId
+              AND LOWER(r1.placeId) != LOWER(r2.placeId)
+            LEFT JOIN places p1 ON LOWER(p1.id) = LOWER(r1.placeId)
+            LEFT JOIN places p2 ON LOWER(p2.id) = LOWER(r2.placeId)
+            WHERE LOWER(r1.placeId) IN (${ph})
+              AND r1.userId IS NOT NULL AND TRIM(r1.userId) != ''
+              AND r2.placeId IS NOT NULL AND TRIM(r2.placeId) != ''
+            GROUP BY LOWER(r1.placeId), LOWER(r2.placeId)
+            HAVING COUNT(DISTINCT r2.userId) >= 2
+            ORDER BY shared_reviewer_count DESC, latest_ms DESC
+            LIMIT 30`,
+      args: cleanIds,
+    });
+
+    if (overlapRs.rows.length === 0) {
+      return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+    }
+
+    // Deduplicate unordered pairs {A, B} / {B, A}
+    const seenPairs = new Set<string>();
+    const uniqueRows: any[] = [];
+    for (const row of overlapRs.rows as any[]) {
+      const a = String(row.source_business_id || "").toLowerCase();
+      const b = String(row.other_business_id || "").toLowerCase();
+      if (!a || !b || a === b) continue;
+      const pairKey = a < b ? `${a}|${b}` : `${b}|${a}`;
+      if (seenPairs.has(pairKey)) continue;
+      seenPairs.add(pairKey);
+      uniqueRows.push(row);
+    }
+
+    const overlaps: CoReviewerNetworkOverlapMatch[] = [];
+    const distinctOtherBizIds = new Set<string>();
+
+    for (const row of uniqueRows.slice(0, 12)) {
+      const sourceBizId = String(row.source_business_id || "").trim();
+      const sourceBizName = String(row.source_business_name || sourceBizId).trim();
+      const sourceCity = row.source_city ? String(row.source_city) : null;
+      const sourceCountry = row.source_country ? String(row.source_country) : null;
+      const sourceLocation = formatVenueLocationLabel(sourceCity, sourceCountry);
+
+      const otherBizId = String(row.other_business_id || "").trim();
+      const otherBizName = String(row.other_business_name || otherBizId).trim();
+      const otherCity = row.other_city ? String(row.other_city) : null;
+      const otherCountry = row.other_country ? String(row.other_country) : null;
+      const otherLocation = formatVenueLocationLabel(otherCity, otherCountry);
+
+      const detRs = await db.execute({
+        sql: `SELECT
+                r1.userId AS user_id,
+                COALESCE(u.name, r1.authorName, r2.authorName) AS raw_name,
+                r1.rating AS source_rating,
+                r2.rating AS other_rating,
+                r1.createdAt AS source_created_at,
+                r1.created_at_ms AS source_ms,
+                r2.createdAt AS other_created_at,
+                r2.created_at_ms AS other_ms
+              FROM videoReviews r1
+              INNER JOIN videoReviews r2
+                ON r1.userId = r2.userId
+              LEFT JOIN users u
+                ON u.id = r1.userId
+              WHERE LOWER(r1.placeId) = LOWER(?)
+                AND LOWER(r2.placeId) = LOWER(?)
+                AND r1.userId IS NOT NULL AND TRIM(r1.userId) != ''
+              LIMIT 40`,
+        args: [sourceBizId, otherBizId],
+      });
+
+      const revMap = new Map<string, CoReviewerNetworkOverlapReviewer & { minMs: number; maxMs: number }>();
+      for (const dr of detRs.rows as any[]) {
+        const uid = String(dr.user_id || "").trim();
+        if (!uid || revMap.has(uid)) continue;
+        const sMs = parseTimestampMs(dr.source_created_at, Number(dr.source_ms) || null);
+        const oMs = parseTimestampMs(dr.other_created_at, Number(dr.other_ms) || null);
+        revMap.set(uid, {
+          userId: uid,
+          handle: sanitizePublicHandle(dr.raw_name, uid),
+          sourceRating: Math.min(5, Math.max(1, Math.round(Number(dr.source_rating) || 5))),
+          otherRating: Math.min(5, Math.max(1, Math.round(Number(dr.other_rating) || 5))),
+          sourceReviewedAt: new Date(sMs).toISOString(),
+          otherReviewedAt: new Date(oMs).toISOString(),
+          minMs: Math.min(sMs, oMs),
+          maxMs: Math.max(sMs, oMs),
+        });
+      }
+
+      const revEntries = Array.from(revMap.values());
+      const sharedReviewerCount = Math.max(Number(row.shared_reviewer_count || 0), revEntries.length);
+      if (sharedReviewerCount < 2) continue;
+
+      distinctOtherBizIds.add(otherBizId.toLowerCase());
+      const allTimes = revEntries.flatMap((r) => [r.minMs, r.maxMs]).filter((n) => Number.isFinite(n) && n > 0);
+      const earliestMs = allTimes.length > 0 ? Math.min(...allTimes) : Number(row.earliest_ms || Date.now());
+      const latestMs = allTimes.length > 0 ? Math.max(...allTimes) : Number(row.latest_ms || earliestMs);
+      const windowLabel = formatOverlapWindowLabel(Math.max(0, latestMs - earliestMs));
+      const isCrossLocation = areDifferentLocations(sourceCity, sourceCountry, otherCity, otherCountry);
+      const otherDisplay = otherLocation ? `${otherBizName} (${otherLocation})` : otherBizName;
+      const summarySentence = `${sharedReviewerCount} reviewers of ${sourceBizName} also reviewed ${otherDisplay} ${windowLabel}`;
+
+      overlaps.push({
+        sourceBusinessId: sourceBizId,
+        sourceBusinessName: sourceBizName,
+        sourceLocation,
+        otherBusinessId: otherBizId,
+        otherBusinessName: otherBizName,
+        otherLocation,
+        sharedReviewerCount,
+        isCrossLocation,
+        windowLabel,
+        earliestTimestamp: new Date(earliestMs).toISOString(),
+        latestTimestamp: new Date(latestMs).toISOString(),
+        summarySentence,
+        reviewers: revEntries.slice(0, 12).map(({ minMs: _a, maxMs: _b, ...clean }) => clean),
+      });
+    }
+
+    return {
+      checkedReviewsCount,
+      totalOverlappingBusinesses: distinctOtherBizIds.size,
+      overlaps,
+      checkedAt,
+    };
+  } catch (err: any) {
+    console.warn("[Integrity] Co-Reviewer Network Overlap reviewer query warning:", err?.message || err);
+    return { checkedReviewsCount, totalOverlappingBusinesses: 0, overlaps: [], checkedAt };
+  }
 }
 
 /**
@@ -2800,34 +3193,33 @@ export async function getUserIntegrityTimeline(
     const older = enriched[i + 1];
     const elapsedMinutes = Math.max(1, (newer.createdAtMs - older.createdAtMs) / 60000);
 
+    const olderLoc = formatVenueLocationLabel(older.city, older.country);
+    const newerLoc = formatVenueLocationLabel(newer.city, newer.country);
+
     if (newer.venueMode === "online" || older.venueMode === "online") {
-      if (elapsedMinutes <= 7 * 24 * 60) {
-        newer.connectorToPrevious = {
-          mode: "online",
-          fromBusinessName: older.businessName,
-          toBusinessName: newer.businessName,
-          fromCity: older.city,
-          toCity: newer.city,
-          distanceKm: null,
-          distanceMiles: null,
-          elapsedMinutes: Math.round(elapsedMinutes),
-          impliedSpeedKmh: null,
-          isRapidGap: false,
-          isExcludedGap: false,
-          isImpossibleTravel: false,
-        };
-      }
+      newer.connectorToPrevious = {
+        mode: "online",
+        fromBusinessName: older.businessName,
+        toBusinessName: newer.businessName,
+        fromCity: olderLoc,
+        toCity: newerLoc,
+        distanceKm: null,
+        distanceMiles: null,
+        elapsedMinutes: Math.round(elapsedMinutes),
+        impliedSpeedKmh: null,
+        isRapidGap: false,
+        isExcludedGap: false,
+        isImpossibleTravel: false,
+      };
       continue;
     }
 
-    // Both are physical reviews
+    // Both are physical reviews: ALWAYS calculate Haversine distance & time gap when both have valid coordinates
     if (
       newer.businessId !== older.businessId &&
       hasValidCoordinates(newer.latitude, newer.longitude) &&
       hasValidCoordinates(older.latitude, older.longitude)
     ) {
-      if (elapsedMinutes > 48 * 60) continue;
-
       const distanceKm = haversineDistanceKm(
         older.latitude!,
         older.longitude!,
@@ -2841,8 +3233,8 @@ export async function getUserIntegrityTimeline(
           mode: "physical",
           fromBusinessName: older.businessName,
           toBusinessName: newer.businessName,
-          fromCity: older.city,
-          toCity: newer.city,
+          fromCity: olderLoc,
+          toCity: newerLoc,
           distanceKm: null,
           distanceMiles: null,
           elapsedMinutes: Math.round(elapsedMinutes),
@@ -2867,8 +3259,8 @@ export async function getUserIntegrityTimeline(
         mode: "physical",
         fromBusinessName: older.businessName,
         toBusinessName: newer.businessName,
-        fromCity: older.city,
-        toCity: newer.city,
+        fromCity: olderLoc,
+        toCity: newerLoc,
         distanceKm: Math.round(distanceKm),
         distanceMiles: Math.round(distanceKm * KM_TO_MILES),
         elapsedMinutes: Math.round(elapsedMinutes),
@@ -2935,11 +3327,13 @@ export async function getUserIntegrityTimeline(
     resolvedUserId
   );
 
-  // Run LIVE BunnyDB detection across Rules A, B, C, and D for this reviewer profile
-  const [ruleBResult, handleHistory, ruleD2Notices] = await Promise.all([
+  // Run LIVE BunnyDB detection across Rules A, B, C, D + Co-Reviewer Network Overlap for this reviewer profile
+  const userReviewedBizIds = Array.from(new Set(enriched.map((e) => e.businessId).filter(Boolean)));
+  const [ruleBResult, handleHistory, ruleD2Notices, coReviewerNetworkOverlap] = await Promise.all([
     detectLiveRuleBCoReviewerCluster(db, { targetUserIds: matchTerms }),
     getHandleHistoryForUser(db, resolvedUserId),
     detectLiveRuleD2ReciprocalTrading(db, { userId: resolvedUserId }),
+    queryLiveReviewerCoReviewerNetworkOverlap(db, userReviewedBizIds),
   ]);
 
   const liveNotices: LiveIntegrityNotice[] = [];
@@ -3074,6 +3468,7 @@ export async function getUserIntegrityTimeline(
     topLocations,
     entries: enriched,
     clusterStatus: ruleBResult.clusterStatus,
+    coReviewerNetworkOverlap,
     liveNotices,
     handleHistory,
     originalHandle,

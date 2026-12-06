@@ -4,6 +4,7 @@ import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../typ
 import { ReviewerAuditCharts } from "./ReviewerAuditCharts";
 import { UserActivityTimeline } from "./UserActivityTimeline";
 import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
+import { CoReviewerNetworkOverlapCard } from "./CoReviewerNetworkOverlapCard";
 
 interface ReviewerAuditModalProps {
   isOpen: boolean;
@@ -145,6 +146,19 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
         <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-white/[0.07]">
           {/* Left Pane: Live Rules A-D Notices + All 3 Forensic Audit Charts + Handle Audit */}
           <div className="md:col-span-5 min-h-0 overflow-y-auto p-5 space-y-4 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+            <CoReviewerNetworkOverlapCard
+              report={timeline?.coReviewerNetworkOverlap}
+              contextLabel={displayName}
+              onSelectBusiness={(bizId, bizName) => {
+                onClose();
+                onSelectBusiness?.(bizId, bizName);
+              }}
+              onSelectReviewer={(uid, handle) => {
+                onClose();
+                onSelectReviewer?.(uid, handle);
+              }}
+            />
+
             <LiveIntegrityNoticesPanel
               notices={liveNotices}
               clusterStatus={cluster}
