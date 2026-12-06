@@ -1,3 +1,11 @@
+import type {
+  EntityType,
+  IntegrityStatus,
+  ReviewIntegrityFlag,
+  BusinessIntegritySummary,
+} from "./types/integrity";
+export * from "./types/integrity";
+
 export type MapFilterCategory =
   | "all"
   | "restaurants"
@@ -112,6 +120,10 @@ export interface UserProfile {
   city?: string;
   state?: string;
   country?: string;
+  homeCity?: string | null;
+  homeCountry?: string | null;
+  home_city?: string | null;
+  home_country?: string | null;
   handle?: string;
   role?: string;
   isNewUser?: boolean;
@@ -262,6 +274,14 @@ export interface VideoReview {
   isLandscape?: boolean;
   aspectRatio?: 'portrait' | 'landscape' | number;
   categoryType?: string;
+  entityType?: EntityType;
+  placeLatitude?: number | null;
+  placeLongitude?: number | null;
+  integrityStatus?: IntegrityStatus;
+  integrityRiskScore?: number;
+  integrity_status?: IntegrityStatus;
+  integrity_risk_score?: number;
+  integrityFlags?: ReviewIntegrityFlag[];
 }
 
 export type VideoAuthor = VideoReview["author"];
@@ -367,6 +387,11 @@ export interface Place {
   subscriptionTransactionId?: string;
   subscriptionMessagesSent?: number;
   reviews?: any[];
+  entityType?: EntityType;
+  entity_type?: EntityType;
+  countedReviewCount?: number;
+  excludedReviewCount?: number;
+  integritySummary?: BusinessIntegritySummary | null;
 }
 
 export interface CopoNotification {

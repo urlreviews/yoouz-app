@@ -25,6 +25,8 @@ import { getVideoBlobFromIndexedDB } from "../lib/videoStorage";
 import { getSafeAvatarUrl, formatCityCountry } from "../utils/placeUtils";
 import { generateGoogleLetterAvatarSvg } from "../lib/avatar";
 import { CopoStarRating, getRoundedRating } from "./CopoStarRating";
+import { IntegrityBadgePill } from "./integrity/IntegrityBadgePill";
+import { openIntegrityProofDrawer } from "../utils/integrityEvents";
 
 interface GoogleVideoReviewCardProps {
   review: VideoReview;
@@ -272,6 +274,11 @@ export const GoogleVideoReviewCard: React.FC<GoogleVideoReviewCardProps> = ({
             • {formatRecordedDate(review.recordedAt, review.createdAtMs)}
           </span>
         )}
+        <IntegrityBadgePill
+          status={review.integrityStatus || review.integrity_status}
+          compact
+          onClick={() => openIntegrityProofDrawer(review.id)}
+        />
       </div>
 
       {/* 3. Live Photo Review Viewport */}

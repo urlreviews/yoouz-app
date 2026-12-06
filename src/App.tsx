@@ -63,6 +63,8 @@ const CopoGoogleAuthModal = lazyWithRetry(() => import("./components/CopoGoogleA
 const CopoLegalModal = lazyWithRetry(() => import("./components/CopoLegalModal").then(m => ({ default: m.CopoLegalModal })));
 const CopoComparisonModal = lazyWithRetry(() => import("./components/CopoComparisonModal").then(m => ({ default: m.CopoComparisonModal })));
 const CopoReportModal = lazyWithRetry(() => import("./components/CopoReportModal").then(m => ({ default: m.CopoReportModal })));
+const ActivityProofDrawer = lazyWithRetry(() => import("./components/integrity/ActivityProofDrawer").then(m => ({ default: m.ActivityProofDrawer })));
+import { OPEN_INTEGRITY_PROOF_EVENT } from "./utils/integrityEvents";
 const CopoNotificationSettingsModal = lazyWithRetry(() => import("./components/CopoNotificationSettingsModal").then(m => ({ default: m.CopoNotificationSettingsModal })));
 const CopoEmbedView = lazyWithRetry(() => import("./components/CopoEmbedView").then(m => ({ default: m.CopoEmbedView })));
 const CopoTestEmbedView = lazyWithRetry(() => import("./components/CopoTestEmbedView").then(m => ({ default: m.CopoTestEmbedView })));
@@ -107,6 +109,19 @@ import { parseLocaleFromPath, buildLocalizedPath } from "./i18n/urlLocalization"
 
 export function App() {
   const { language } = useLanguage();
+  const [activeIntegrityProofReviewId, setActiveIntegrityProofReviewId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onOpenProof = (e: Event) => {
+      const custom = e as CustomEvent<{ reviewId?: string }>;
+      if (custom?.detail?.reviewId) {
+        setActiveIntegrityProofReviewId(custom.detail.reviewId);
+      }
+    };
+    window.addEventListener(OPEN_INTEGRITY_PROOF_EVENT, onOpenProof as EventListener);
+    return () => window.removeEventListener(OPEN_INTEGRITY_PROOF_EVENT, onOpenProof as EventListener);
+  }, []);
+
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
     try {
       if (localStorage.getItem("yoouz_scratch_users_v6") !== "done") {
@@ -10380,6 +10395,31 @@ export function App() {
         </div>
       )}
 
+
+      {activeIntegrityProofReviewId && (
+        <Suspense fallback={null}>
+          <ActivityProofDrawer
+            reviewId={activeIntegrityProofReviewId}
+            onClose={() => setActiveIntegrityProofReviewId(null)}
+            currentUserId={currentUser?.uid || currentUser?.id || null}
+            currentUserHandle={currentUser?.name || currentUser?.handle || null}
+            onSelectBusiness={(bizId) => {
+              setActiveIntegrityProofReviewId(null);
+              handleOpenPlaceDrawer(bizId);
+            }}
+            onSelectUser={(uid, handle) => {
+              setActiveIntegrityProofReviewId(null);
+              handleOpenCreatorDrawer({
+                id: uid,
+                userId: uid,
+                name: handle,
+                handle,
+                avatar: "",
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
     </div>
   );

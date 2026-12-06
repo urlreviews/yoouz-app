@@ -62,6 +62,11 @@ import { useSwipeDownToDismiss } from "../hooks/useSwipeDownToDismiss";
 import { useLanguage } from "../i18n/LanguageContext";
 import { LanguageSelectorModal } from "./LanguageSelectorModal";
 import { Globe } from "lucide-react";
+import type { UserIntegrityTimelineResponse } from "../types/integrity";
+import { ReviewerFootprintStrip } from "./integrity/ReviewerFootprintStrip";
+import { UserActivityTimeline } from "./integrity/UserActivityTimeline";
+import { IntegrityBadgePill } from "./integrity/IntegrityBadgePill";
+import { openIntegrityProofDrawer } from "../utils/integrityEvents";
 
 interface CopoCreatorDrawerProps {
   author: VideoAuthor | null;
@@ -130,13 +135,36 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
   const [deletionSuccessToast, setDeletionSuccessToast] = useState(false);
   const [videoToDeleteInDrawer, setVideoToDeleteInDrawer] = useState<VideoReview | null>(null);
   const [copiedNotification, setCopiedNotification] = useState("");
-  const [activeTab, setActiveTab] = useState<"reviews" | "about">("reviews");
+  const [activeTab, setActiveTab] = useState<"reviews" | "timeline" | "about">("reviews");
+  const [integrityTimeline, setIntegrityTimeline] = useState<UserIntegrityTimelineResponse | null>(null);
+  const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
 
   // Reset to Photo Reviews tab whenever switching to a different reviewer profile
   useEffect(() => {
     setActiveTab("reviews");
-  }, [author?.name, author?.id]);
+    const lookupKey = String(author?.userId || author?.id || author?.name || "").trim();
+    if (!lookupKey) {
+      setIntegrityTimeline(null);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingTimeline(true);
+    fetch(`/api/integrity/user/${encodeURIComponent(lookupKey)}/timeline`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: UserIntegrityTimelineResponse | null) => {
+        if (!cancelled) setIntegrityTimeline(json);
+      })
+      .catch(() => {
+        if (!cancelled) setIntegrityTimeline(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingTimeline(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [author?.name, author?.id, author?.userId]);
 
   // Inline handle claim / edit, mobile bio editor & biometric passkey state (zero-friction for U/XXXXXX accounts)
   const [usernameInput, setUsernameInput] = useState("");
@@ -933,7 +961,7 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
     setIsShareModalOpen(true);
   };
 
-  const handleTabClick = (tab: "reviews" | "about") => {
+  const handleTabClick = (tab: "reviews" | "timeline" | "about") => {
     setActiveTab(tab);
     if (contentRef.current) {
       contentRef.current.scrollTo({ top: 0, behavior: "smooth" });
@@ -1137,13 +1165,26 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
       location: combinedLocation,
       city: editCity.trim(),
       state: editState.trim(),
-      country: editCountry.trim()
+      country: editCountry.trim(),
+      homeCity: editCity.trim() || null,
+      homeCountry: editCountry.trim() || null,
+      home_city: editCity.trim() || null,
+      home_country: editCountry.trim() || null
     };
 
     setLiveUserProfile((prev) => ({
       ...(prev || {}),
       ...updatedProfile
     }));
+    setIntegrityTimeline((prev) =>
+      prev
+        ? {
+            ...prev,
+            homeCity: editCity.trim() || null,
+            homeCountry: editCountry.trim() || null,
+          }
+        : prev
+    );
 
     // Instantly save to BunnyDB live for all users across the platform
     const canonicalEmail = currentUser?.email && currentUser.email.includes("@") ? currentUser.email.trim().toLowerCase() : "";
@@ -1156,6 +1197,12 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
       email: canonicalEmail || currentUser?.email || "",
       updatedAt: new Date().toISOString()
     };
+
+    fetch('/api/user/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(savePayload)
+    }).catch((e) => console.warn("BunnyDB /api/user/profile notice:", e));
 
     fetch('/api/users/update-profile', {
       method: 'POST',
@@ -1592,9 +1639,29 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
           </div>
         </div>
 
-        {/* Clean 2-Tab Segmented Control: Photo Reviews (Default) | About */}
+        {/* Reviewer Footprint Strip (Home Base, Live Photos, Cities/Countries, Passkey Badge, Conditional Notice) */}
+        {!isBusinessProfile && (
+          <div className="px-5 pt-2 pb-1 bg-[#050506] shrink-0">
+            <ReviewerFootprintStrip
+              homeCity={integrityTimeline?.homeCity || liveUserProfile?.city || author?.city || null}
+              homeCountry={integrityTimeline?.homeCountry || liveUserProfile?.country || author?.country || null}
+              totalReviews={Math.max(authorVideos.length, integrityTimeline?.totalReviews || 0)}
+              uniqueCitiesCount={integrityTimeline?.uniqueCitiesCount || 0}
+              uniqueCountriesCount={integrityTimeline?.uniqueCountriesCount || 0}
+              passkeyVerified={Boolean(
+                integrityTimeline?.passkeyVerified ||
+                (isOwner && (currentUser as any)?.passkeyProtected) ||
+                (author as any)?.passkeyProtected
+              )}
+              activeFlagCount={integrityTimeline?.activeFlagCount || 0}
+              onInspectNotices={() => handleTabClick("timeline")}
+            />
+          </div>
+        )}
+
+        {/* Clean 3-Tab Segmented Control: Photos | Timeline | About */}
         <div className="px-5 py-2.5 bg-[#050506] shrink-0">
-          <div className="grid grid-cols-2 p-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
+          <div className="grid grid-cols-3 p-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
             <button
               type="button"
               onClick={() => handleTabClick("reviews")}
@@ -1604,7 +1671,7 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                   : "text-zinc-400 hover:text-white font-medium"
               }`}
             >
-              <span>{t("place.photoReviews", "Photo Reviews")}</span>
+              <span>{t("profile.photosTab", "Photos")}</span>
               <span
                 className={`text-[11px] tabular-nums ${
                   activeTab === "reviews" ? "text-zinc-600 font-semibold" : "text-zinc-500"
@@ -1612,6 +1679,17 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
               >
                 {authorVideos.length}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTabClick("timeline")}
+              className={`py-1.5 rounded-full text-xs transition-all cursor-pointer text-center ${
+                activeTab === "timeline"
+                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                  : "text-zinc-400 hover:text-white font-medium"
+              }`}
+            >
+              {t("profile.timelineTab", "Timeline")}
             </button>
             <button
               type="button"
@@ -1751,6 +1829,13 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                           )}
 
                           <div className="flex items-center gap-1 shrink-0">
+                            <div className="pointer-events-auto">
+                              <IntegrityBadgePill
+                                status={v.integrityStatus || v.integrity_status}
+                                compact
+                                onClick={() => openIntegrityProofDrawer(v.id)}
+                              />
+                            </div>
                             {!isCompact3Col && (
                               <span className="px-2 py-0.5 rounded-full bg-black/48 backdrop-blur-md border border-white/[0.12] text-[10px] font-medium text-white/85 leading-none tabular-nums">
                                 {recency}
@@ -1832,7 +1917,21 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
             </div>
           )}
 
-          {/* Tab 2: ABOUT — Clean Apple/Google Unified Details Sheet */}
+          {/* Tab 2: CHRONOLOGICAL ACTIVITY TIMELINE + LOCATION BREAKDOWN + 24H CONNECTORS */}
+          {activeTab === "timeline" && (
+            <div className="px-4 py-2 space-y-4 animate-in fade-in duration-200">
+              <UserActivityTimeline
+                timeline={integrityTimeline}
+                loading={isLoadingTimeline}
+                onInspectReviewProof={(rid) => openIntegrityProofDrawer(rid)}
+                onSelectReview={(entry) => {
+                  if (entry.reviewId) onSelectVideo(entry.reviewId);
+                }}
+              />
+            </div>
+          )}
+
+          {/* Tab 3: ABOUT — Clean Apple/Google Unified Details Sheet */}
           {activeTab === "about" && (
             <div className="px-4 py-2 space-y-4 animate-in fade-in duration-200">
               {displayBio ? (
@@ -2199,9 +2298,14 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                 />
               </div>
 
-              {/* Structured Location Fields */}
+              {/* Optional Privacy-First Home Base ("Where I'm Based") */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-200">{t("common.location", "Location")}</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-zinc-200">
+                    {t("profile.whereImBased", "Where I'm Based (Optional)")}
+                  </label>
+                  <span className="text-[10px] text-zinc-400">City & Country only</span>
+                </div>
                 
                 <CountrySelector 
                   value={editCountry} 

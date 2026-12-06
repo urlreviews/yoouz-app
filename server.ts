@@ -58,6 +58,8 @@ import { getHreflangAlternates, parseLocaleFromPath, getStandardHreflangCode } f
 import { SUPPORTED_LANGUAGES } from "./src/i18n/translations.ts";
 import { alignBunnyCuesWithHardwareSilences, AudioSilenceInterval } from "./src/utils/subtitleSync.ts";
 import { classifyBusinessCategory, isGenericCategory, isSeededReviewId } from "./src/utils/categoryUtils.ts";
+import { evaluateReviewIntegrityOnWrite } from "./src/server/integrityEngine.ts";
+import { createIntegrityRouter } from "./src/server/integrityRoutes.ts";
 
 dotenv.config();
 
@@ -22296,6 +22298,9 @@ ${imageEntries.join('\n')}
               const isPhotoItem = parsedData.mediaType === 'photo' || Boolean(parsedData.photoUrl);
               const resolvedPhotoUrl = parsedData.photoUrl || (isPhotoItem ? (r.thumbnailUrl || parsedData.thumbnailUrl) : undefined);
 
+              const resolvedIntegrityStatus = (r.integrity_status || parsedData.integrityStatus || parsedData.integrity_status || 'standard');
+              const resolvedIntegrityRiskScore = Number(r.integrity_risk_score ?? parsedData.integrityRiskScore ?? parsedData.integrity_risk_score ?? 0);
+
               map.set(r.id, {
                 ...existing,
                 ...parsedData,
@@ -22308,6 +22313,10 @@ ${imageEntries.join('\n')}
                 authorAvatar: mergedAuthor.avatar || r.authorAvatar || parsedData.authorAvatar,
                 rating: effRating,
                 placeRating: effRating,
+                integrityStatus: resolvedIntegrityStatus,
+                integrityRiskScore: resolvedIntegrityRiskScore,
+                integrity_status: resolvedIntegrityStatus,
+                integrity_risk_score: resolvedIntegrityRiskScore,
                 videoUrl: isPhotoItem ? '' : (r.videoUrl || parsedData.videoUrl),
                 thumbnailUrl: resolvedPhotoUrl || r.thumbnailUrl || parsedData.thumbnailUrl,
                 duration: r.duration || parsedData.duration || 0,
@@ -26583,9 +26592,14 @@ app.post("/api/videos/save-review", async (req, res) => {
           const reviewLikes = cleanReviewForDb.likesCount || cleanReviewForDb.likes || 0;
           const reviewViews = cleanReviewForDb.viewsCount || cleanReviewForDb.views || 0;
 
+          const reviewCreatedIso = cleanReviewForDb.createdAt || (cleanReviewForDb.createdAtMs ? new Date(cleanReviewForDb.createdAtMs).toISOString() : new Date().toISOString());
+          const reviewCreatedMsVal = typeof cleanReviewForDb.createdAtMs === "number" && Number.isFinite(cleanReviewForDb.createdAtMs)
+            ? cleanReviewForDb.createdAtMs
+            : (Date.parse(reviewCreatedIso) || Date.now());
+
           await executeDurableBunnyDb({
-            sql: `INSERT INTO videoReviews (id, placeId, placeName, authorName, authorAvatar, userId, rating, videoUrl, thumbnailUrl, duration, likesCount, bookmarksCount, sharesCount, commentsCount, viewsCount, data, createdAt, updatedAt)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            sql: `INSERT INTO videoReviews (id, placeId, placeName, authorName, authorAvatar, userId, rating, videoUrl, thumbnailUrl, duration, likesCount, bookmarksCount, sharesCount, commentsCount, viewsCount, integrity_status, integrity_risk_score, created_at_ms, data, createdAt, updatedAt)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 'standard'), COALESCE(?, 0), ?, ?, ?, CURRENT_TIMESTAMP)
                   ON CONFLICT(id) DO UPDATE SET 
                     placeId = excluded.placeId,
                     placeName = excluded.placeName,
@@ -26601,6 +26615,7 @@ app.post("/api/videos/save-review", async (req, res) => {
                     sharesCount = excluded.sharesCount,
                     commentsCount = excluded.commentsCount,
                     viewsCount = excluded.viewsCount,
+                    created_at_ms = COALESCE(videoReviews.created_at_ms, excluded.created_at_ms),
                     data = excluded.data,
                     updatedAt = CURRENT_TIMESTAMP`,
             args: [
@@ -26619,11 +26634,74 @@ app.post("/api/videos/save-review", async (req, res) => {
               cleanReviewForDb.sharesCount || 0,
               cleanReviewForDb.commentsCount || 0,
               reviewViews,
+              cleanReviewForDb.integrityStatus || cleanReviewForDb.integrity_status || 'standard',
+              Number(cleanReviewForDb.integrityRiskScore || cleanReviewForDb.integrity_risk_score || 0),
+              reviewCreatedMsVal,
               jsonStr,
-              cleanReviewForDb.createdAt || (cleanReviewForDb.createdAtMs ? new Date(cleanReviewForDb.createdAtMs).toISOString() : new Date().toISOString())
+              reviewCreatedIso
             ]
           });
           console.log(`🐰 [Server] BunnyDB durably saved live photo review ${cleanReviewForDb.id}`);
+
+          // 1b. Run write-time Review Integrity & Pattern Detection Engine (Impossible Travel, Ring Overlap, Velocity Burst)
+          try {
+            const integrityEval = await evaluateReviewIntegrityOnWrite(bunnyDb, {
+              id: cleanReviewForDb.id,
+              userId: reviewUserId,
+              authorName: reviewAuthorName,
+              businessId: reviewPlaceId,
+              businessName: reviewPlaceName,
+              rating: reviewRating,
+              createdAt: reviewCreatedIso,
+              createdAtMs: reviewCreatedMsVal,
+              entityType: cleanReviewForDb.entityType || cleanReviewForDb.entity_type || null,
+              category: cleanReviewForDb.placeCategory || cleanReviewForDb.categoryType || null,
+              latitude: typeof cleanReviewForDb.placeLatitude === "number" ? cleanReviewForDb.placeLatitude : (typeof cleanReviewForDb.lat === "number" ? cleanReviewForDb.lat : null),
+              longitude: typeof cleanReviewForDb.placeLongitude === "number" ? cleanReviewForDb.placeLongitude : (typeof cleanReviewForDb.lng === "number" ? cleanReviewForDb.lng : null),
+              city: cleanReviewForDb.placeCity || null,
+              country: cleanReviewForDb.placeCountry || null
+            });
+
+            cleanReviewForDb.integrityStatus = integrityEval.integrityStatus;
+            cleanReviewForDb.integrityRiskScore = integrityEval.integrityRiskScore;
+            cleanReviewForDb.integrity_status = integrityEval.integrityStatus;
+            cleanReviewForDb.integrity_risk_score = integrityEval.integrityRiskScore;
+            if (integrityEval.flags.length > 0) {
+              cleanReviewForDb.integrityFlags = integrityEval.flags;
+            }
+
+            // Synchronize primary + retroactively flagged peer reviews across local index & RAM feedCache
+            if (integrityEval.updatedReviewStatuses.length > 0) {
+              const statusMap = new Map(integrityEval.updatedReviewStatuses.map((s) => [s.reviewId, s]));
+              const currentIdxList = readReviewsIndex();
+              let idxChanged = false;
+              for (const item of currentIdxList) {
+                const st = item?.id ? statusMap.get(item.id) : undefined;
+                if (st) {
+                  item.integrityStatus = st.integrityStatus;
+                  item.integrityRiskScore = st.integrityRiskScore;
+                  item.integrity_status = st.integrityStatus;
+                  item.integrity_risk_score = st.integrityRiskScore;
+                  idxChanged = true;
+                }
+              }
+              if (idxChanged) writeReviewsIndex(currentIdxList);
+              if (Array.isArray(feedCache.videos)) {
+                for (const item of feedCache.videos) {
+                  const st = item?.id ? statusMap.get(item.id) : undefined;
+                  if (st) {
+                    item.integrityStatus = st.integrityStatus;
+                    item.integrityRiskScore = st.integrityRiskScore;
+                    item.integrity_status = st.integrityStatus;
+                    item.integrity_risk_score = st.integrityRiskScore;
+                  }
+                }
+              }
+              (globalThis as any).__invalidatePlacesApiCache?.();
+            }
+          } catch (integrityErr: any) {
+            console.warn("[Integrity] Write-time evaluation notice:", integrityErr?.message || integrityErr);
+          }
         } catch (durableErr: any) {
           console.warn("BunnyDB durable review save notice:", durableErr?.message || durableErr);
         }
@@ -28988,6 +29066,19 @@ app.post("/api/videos/save-review", async (req, res) => {
       if (nextHandle && !nextHandle.startsWith("@")) nextHandle = `@${nextHandle}`;
       if (!nextHandle) nextHandle = buildHandleFromDisplayName(effectiveName);
 
+      const nextHomeCity =
+        body.homeCity !== undefined
+          ? String(body.homeCity || "").trim().slice(0, 80) || null
+          : body.home_city !== undefined
+          ? String(body.home_city || "").trim().slice(0, 80) || null
+          : existingUser?.homeCity ?? existingUser?.home_city ?? null;
+      const nextHomeCountry =
+        body.homeCountry !== undefined
+          ? String(body.homeCountry || "").trim().slice(0, 80) || null
+          : body.home_country !== undefined
+          ? String(body.home_country || "").trim().slice(0, 80) || null
+          : existingUser?.homeCountry ?? existingUser?.home_country ?? null;
+
       const updatedUser = {
         ...(existingUser || {}),
         id: targetId,
@@ -29001,6 +29092,10 @@ app.post("/api/videos/save-review", async (req, res) => {
         bio: body.bio !== undefined ? String(body.bio) : (existingUser?.bio || ""),
         avatar: body.avatar !== undefined ? String(body.avatar) : (existingUser?.avatar || ""),
         role: body.role !== undefined ? String(body.role) : (existingUser?.role || "Creator"),
+        homeCity: nextHomeCity,
+        homeCountry: nextHomeCountry,
+        home_city: nextHomeCity,
+        home_country: nextHomeCountry,
         isAnonymous: /^U\/[A-Za-z0-9]{4,}$/i.test(effectiveName),
         yoouzPhotoUser: true,
         updatedAt: new Date().toISOString()
@@ -29008,8 +29103,8 @@ app.post("/api/videos/save-review", async (req, res) => {
 
       if (bunnyDb) {
         await bunnyDb.execute({
-          sql: `INSERT INTO users (id, email, name, firstName, lastName, avatar, bio, role, data, createdAt, updatedAt)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          sql: `INSERT INTO users (id, email, name, firstName, lastName, avatar, bio, role, home_city, home_country, data, createdAt, updatedAt)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
                 ON CONFLICT(id) DO UPDATE SET
                   email = COALESCE(excluded.email, users.email),
                   name = excluded.name,
@@ -29018,6 +29113,8 @@ app.post("/api/videos/save-review", async (req, res) => {
                   avatar = excluded.avatar,
                   bio = excluded.bio,
                   role = excluded.role,
+                  home_city = excluded.home_city,
+                  home_country = excluded.home_country,
                   data = excluded.data,
                   updatedAt = CURRENT_TIMESTAMP`,
           args: [
@@ -29029,6 +29126,8 @@ app.post("/api/videos/save-review", async (req, res) => {
             updatedUser.avatar || "",
             updatedUser.bio || "",
             updatedUser.role || "Creator",
+            nextHomeCity,
+            nextHomeCountry,
             JSON.stringify(updatedUser)
           ]
         }).catch(() => {});
@@ -29114,6 +29213,71 @@ app.post("/api/videos/save-review", async (req, res) => {
 
   app.post("/api/user/profile", express.json({ limit: "15mb" }), handleUnifiedUserProfileUpdate);
   app.post("/api/admin/users/update", express.json({ limit: "15mb" }), handleUnifiedUserProfileUpdate);
+
+  // Mount Review Integrity, Activity Timeline & Pattern Detection API Router
+  app.use(
+    "/api/integrity",
+    express.json({ limit: "2mb" }),
+    createIntegrityRouter({
+      getDb: getBunnyDb,
+      devSeedCallbacks: {
+        onSeededReview: (seededReview) => {
+          try {
+            const list = readReviewsIndex();
+            const idx = list.findIndex((x: any) => x?.id === seededReview.id);
+            if (idx !== -1) list[idx] = seededReview;
+            else list.unshift(seededReview);
+            writeReviewsIndex(list);
+            if (Array.isArray(feedCache.videos)) {
+              const cIdx = feedCache.videos.findIndex((x: any) => x?.id === seededReview.id);
+              if (cIdx !== -1) feedCache.videos[cIdx] = seededReview;
+              else feedCache.videos.unshift(seededReview);
+            }
+          } catch {}
+        },
+        onSyncIntegrityUpdates: (evalRes) => {
+          try {
+            const statusMap = new Map(evalRes.updatedReviewStatuses.map((s) => [s.reviewId, s]));
+            const list = readReviewsIndex();
+            for (const item of list) {
+              const st = item?.id ? statusMap.get(item.id) : undefined;
+              if (st) {
+                item.integrityStatus = st.integrityStatus;
+                item.integrityRiskScore = st.integrityRiskScore;
+                item.integrity_status = st.integrityStatus;
+                item.integrity_risk_score = st.integrityRiskScore;
+              }
+            }
+            writeReviewsIndex(list);
+            if (Array.isArray(feedCache.videos)) {
+              for (const item of feedCache.videos) {
+                const st = item?.id ? statusMap.get(item.id) : undefined;
+                if (st) {
+                  item.integrityStatus = st.integrityStatus;
+                  item.integrityRiskScore = st.integrityRiskScore;
+                  item.integrity_status = st.integrityStatus;
+                  item.integrity_risk_score = st.integrityRiskScore;
+                }
+              }
+            }
+            feedCache.lastFetched = 0;
+            (globalThis as any).__invalidatePlacesApiCache?.();
+          } catch {}
+        },
+        onPurgedPrefix: (prefix) => {
+          try {
+            const list = readReviewsIndex().filter((x: any) => !String(x?.id || "").startsWith(prefix));
+            writeReviewsIndex(list);
+            if (Array.isArray(feedCache.videos)) {
+              feedCache.videos = feedCache.videos.filter((x: any) => !String(x?.id || "").startsWith(prefix));
+            }
+            feedCache.lastFetched = 0;
+            (globalThis as any).__invalidatePlacesApiCache?.();
+          } catch {}
+        }
+      }
+    })
+  );
 
   // Mobile-First Inline Bio Update Endpoint (No email required)
   app.post("/api/user/update-bio", async (req, res) => {
@@ -47785,6 +47949,8 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
                 const matching = bRes.rows.filter((row: any) => {
                   const raw = row.data;
                   const v = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
+                  const status = String(row.integrity_status || v.integrityStatus || v.integrity_status || 'standard');
+                  if (status === 'excluded_from_score') return false;
                   const vDom = cleanDomainName(v.placeWebsite || v.placeId || v.placeName || row.placeId || row.placeName || '').toLowerCase();
                   return cleanT && (vDom.includes(cleanT) || cleanT.includes(vDom));
                 });
@@ -47807,6 +47973,8 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
             const localList = typeof readReviewsIndex === 'function' ? readReviewsIndex() : [];
             const cleanT = cleanDomainName(rawDomain || domainSlug).toLowerCase();
             const matching = localList.filter((v: any) => {
+              const status = String(v.integrityStatus || v.integrity_status || 'standard');
+              if (status === 'excluded_from_score') return false;
               const vDom = cleanDomainName(v.placeWebsite || v.placeId || v.placeName || '').toLowerCase();
               return vDom.includes(cleanT) || cleanT.includes(vDom);
             });
@@ -47826,6 +47994,8 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
               const list = JSON.parse(raw);
               const cleanT = cleanDomainName(rawDomain || domainSlug).toLowerCase();
               const matching = list.filter((v: any) => {
+                const status = String(v.integrityStatus || v.integrity_status || 'standard');
+                if (status === 'excluded_from_score') return false;
                 const vDom = cleanDomainName(v.placeWebsite || v.placeId || v.placeName || '').toLowerCase();
                 return vDom.includes(cleanT) || cleanT.includes(vDom);
               });
@@ -48011,8 +48181,13 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
             } catch {}
             if (mergedRevs.length > 0) {
               placeVideos = mergedRevs;
-              const sum = mergedRevs.reduce((acc, r) => acc + Number(r.rating || 5), 0);
-              avgRating = Number((sum / mergedRevs.length).toFixed(1));
+              const countedForScore = mergedRevs.filter((r: any) => String(r?.integrityStatus || r?.integrity_status || 'standard') !== 'excluded_from_score');
+              if (countedForScore.length > 0) {
+                const sum = countedForScore.reduce((acc, r) => acc + Number(r.rating || 5), 0);
+                avgRating = Number((sum / countedForScore.length).toFixed(1));
+              } else {
+                avgRating = 0;
+              }
             }
           } catch {}
         }
@@ -48046,10 +48221,11 @@ function injectOpenGraphTags(html: string, meta: any, isCrawler = false) {
           foundBanner = v.placeBannerUrl || v.thumbnailUrl || v.videoThumbnail || (v.id ? `https://rev1.b-cdn.net/videos/${v.id}.jpg` : "");
         }
 
+        const countedPlaceVideos = placeVideos.filter((r: any) => String(r?.integrityStatus || r?.integrity_status || 'standard') !== 'excluded_from_score');
         const effectiveReviewCount = placeVideos.length > 0
-          ? placeVideos.length
+          ? countedPlaceVideos.length
           : Number(placeObj?.reviewCount || placeObj?.totalReviews || placeObj?.ratingCount || 0);
-        if (effectiveReviewCount > 0 && Number(placeObj?.rating) > 0) {
+        if (placeVideos.length === 0 && effectiveReviewCount > 0 && Number(placeObj?.rating) > 0) {
           avgRating = Number(placeObj.rating);
         }
 

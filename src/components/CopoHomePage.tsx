@@ -13,6 +13,8 @@ import { isPurgedItem } from "../hooks/useFeedPagination";
 import { preloadImage, preloadAllReviewPhotos, preloadBusinessAssets, preloadCategoryReviews, isImagePreloaded } from "../utils/preloadUtils";
 import { prefetchChunk, markUserTypingActive } from "../utils/chunkPrefetcher";
 import { CANONICAL_CATEGORIES, CanonicalCategoryId, ConcreteCategoryId, classifyBusinessCategory, selectDiverseTrendingReviews, isGenericCategory, isSeededReviewId } from "../utils/categoryUtils";
+import { IntegrityBadgePill } from "./integrity/IntegrityBadgePill";
+import { openIntegrityProofDrawer } from "../utils/integrityEvents";
 
 interface CopoHomePageProps {
   places: Place[];
@@ -2206,22 +2208,31 @@ export const CopoHomePage: React.FC<CopoHomePageProps> = ({
                       {/* Bottom Unmistakable Customer Review Scrim: Full 5-Star Rating Row + Business + Reviewer */}
                       <div className="absolute inset-x-0 bottom-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.95)_0%,rgba(0,0,0,0.78)_44%,rgba(0,0,0,0.28)_76%,transparent_100%)] pt-14 sm:pt-20 pb-2.5 sm:pb-3 px-2.5 sm:px-3.5 z-20 pointer-events-none">
                         {/* 5-Star Solid Rating Row — Instant Universal Review Signal */}
-                        <div className="flex items-center gap-1.5 mb-2" aria-label={`Rated ${wholeStars} out of 5 stars`}>
-                          <div className="flex items-center gap-0.5">
-                            {[1, 2, 3, 4, 5].map((starIdx) => (
-                              <Star
-                                key={starIdx}
-                                className={`w-3 h-3 sm:w-[13px] sm:h-[13px] ${
-                                  starIdx <= wholeStars
-                                    ? "fill-[#F5B942] text-[#F5B942]"
-                                    : "fill-white/15 text-white/25"
-                                }`}
-                              />
-                            ))}
+                        <div className="flex items-center justify-between gap-1.5 mb-2" aria-label={`Rated ${wholeStars} out of 5 stars`}>
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-0.5">
+                              {[1, 2, 3, 4, 5].map((starIdx) => (
+                                <Star
+                                  key={starIdx}
+                                  className={`w-3 h-3 sm:w-[13px] sm:h-[13px] ${
+                                    starIdx <= wholeStars
+                                      ? "fill-[#F5B942] text-[#F5B942]"
+                                      : "fill-white/15 text-white/25"
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span className="text-[11px] font-semibold text-white/95 leading-none tabular-nums">
+                              {wholeStars}/5
+                            </span>
                           </div>
-                          <span className="text-[11px] font-semibold text-white/95 leading-none tabular-nums">
-                            {wholeStars}/5
-                          </span>
+                          <div className="pointer-events-auto">
+                            <IntegrityBadgePill
+                              status={video.integrityStatus || video.integrity_status}
+                              compact
+                              onClick={() => openIntegrityProofDrawer(video.id)}
+                            />
+                          </div>
                         </div>
 
                         {/* Business Brand Row + Reviewer Attribution (Direct Profile Links) */}

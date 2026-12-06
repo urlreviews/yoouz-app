@@ -108,6 +108,10 @@ export function normalizeReview(v: any): VideoReview {
       commentsCount: commentsCountVal,
       isLiked: isLiked,
       isBookmarked: isBookmarked,
+      integrityStatus: v.integrityStatus || v.integrity_status || "standard",
+      integrity_status: v.integrityStatus || v.integrity_status || "standard",
+      integrityRiskScore: Number(v.integrityRiskScore ?? v.integrity_risk_score ?? 0),
+      integrity_risk_score: Number(v.integrityRiskScore ?? v.integrity_risk_score ?? 0),
       author: safeAuthor
     };
   } catch (err) {

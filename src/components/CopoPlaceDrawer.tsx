@@ -63,6 +63,9 @@ import { KNOWN_BRAND_BANNERS, KNOWN_BRAND_LOGOS } from "../utils/logoUtils";
 import { CopoShareModal } from "./CopoShareModal";
 import { SEOTags } from "./SEOTags";
 import { triggerHaptic } from "../utils/haptics";
+import { BusinessIntegrityHeader, type IntegrityFilterMode } from "./integrity/BusinessIntegrityHeader";
+import { IntegrityBadgePill } from "./integrity/IntegrityBadgePill";
+import { openIntegrityProofDrawer } from "../utils/integrityEvents";
 import { toSafeHttpUrl } from "../utils/urlSafety";
 import { copyTextToClipboard } from "../utils/clipboard";
 import { useSwipeDownToDismiss } from "../hooks/useSwipeDownToDismiss";
@@ -466,25 +469,56 @@ return () => window.removeEventListener("keydown", handleKeyDown);
     (Boolean(place.lat && place.lng) && Math.abs(Number(place.lat)) > 0.01 && Math.abs(Number(place.lng)) > 0.01)
   );
 
-  // Compute dynamic stats based on actual video reviews
-  const dynamicReviewCount = rawPlaceVideos.length;
+  const [integrityFilterMode, setIntegrityFilterMode] = useState<IntegrityFilterMode>("all");
+
+  // Score Isolation: exclude high-confidence flagged reviews (`excluded_from_score`) from star average & counts
+  // while keeping all live photos publicly visible for transparency.
+  const countedPlaceVideos = React.useMemo(
+    () =>
+      rawPlaceVideos.filter(
+        (v) => (v.integrityStatus || v.integrity_status || "standard") !== "excluded_from_score"
+      ),
+    [rawPlaceVideos]
+  );
+  const excludedPlaceVideosCount = rawPlaceVideos.length - countedPlaceVideos.length;
+  const flaggedSoftPlaceVideosCount = React.useMemo(
+    () =>
+      rawPlaceVideos.filter(
+        (v) => (v.integrityStatus || v.integrity_status || "standard") === "flagged_soft"
+      ).length,
+    [rawPlaceVideos]
+  );
+
+  // Compute dynamic stats based strictly on counted (non-excluded) live photo reviews
+  const dynamicReviewCount = countedPlaceVideos.length;
   const dynamicAvgRating = dynamicReviewCount > 0 
-    ? rawPlaceVideos.reduce((acc, v) => acc + (v.rating || 5), 0) / dynamicReviewCount 
+    ? countedPlaceVideos.reduce((acc, v) => acc + (v.rating || 5), 0) / dynamicReviewCount 
     : 0.0;
 
   const starCounts = React.useMemo(() => {
     const counts = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-    rawPlaceVideos.forEach((v) => {
+    countedPlaceVideos.forEach((v) => {
       const rounded = Math.min(5, Math.max(1, Math.round(v.rating || 5)));
       if (rounded in counts) {
         counts[rounded as keyof typeof counts]++;
       }
     });
     return counts;
-  }, [rawPlaceVideos]);
+  }, [countedPlaceVideos]);
 
   const placeVideos = React.useMemo(() => {
     let list = [...rawPlaceVideos];
+
+    // Filter by integrity view mode (All Photos | Counted in Score | Pattern Notices)
+    if (integrityFilterMode === "counted") {
+      list = list.filter(
+        (v) => (v.integrityStatus || v.integrity_status || "standard") !== "excluded_from_score"
+      );
+    } else if (integrityFilterMode === "flagged") {
+      list = list.filter(
+        (v) => (v.integrityStatus || v.integrity_status || "standard") !== "standard"
+      );
+    }
 
     // Filter by star rating
     if (starFilter !== "all") {
@@ -515,7 +549,7 @@ return () => window.removeEventListener("keydown", handleKeyDown);
     });
 
     return list;
-  }, [rawPlaceVideos, starFilter, reviewSort]);
+  }, [rawPlaceVideos, starFilter, reviewSort, integrityFilterMode]);
 
   const drawerDomain = React.useMemo(() => {
     if (place.brandDomain) {
@@ -2152,6 +2186,22 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                 </div>
               )}
 
+              {/* Conditional Business Integrity Notice Bar, Filter Toggle & Collapsible SVG Activity Chart */}
+              <BusinessIntegrityHeader
+                businessId={place.id}
+                totalLocalReviews={rawPlaceVideos.length}
+                excludedLocalCount={excludedPlaceVideosCount}
+                flaggedSoftLocalCount={flaggedSoftPlaceVideosCount}
+                filterMode={integrityFilterMode}
+                onFilterModeChange={setIntegrityFilterMode}
+                onInspectFlaggedReview={() => {
+                  const firstFlagged = rawPlaceVideos.find(
+                    (v) => (v.integrityStatus || v.integrity_status || "standard") !== "standard"
+                  );
+                  if (firstFlagged?.id) openIntegrityProofDrawer(firstFlagged.id);
+                }}
+              />
+
               {/* Adaptive Photo Reviews Grid (Bold 2-col for 1–4 reviews, 3-col gallery for 5+) */}
               {rawPlaceVideos.length === 0 ? (
                 <div className="flex flex-col items-center gap-4 py-12 px-6 bg-white/[0.02] rounded-2xl border border-dashed border-white/[0.1] text-center">
@@ -2216,9 +2266,16 @@ return () => window.removeEventListener("keydown", handleKeyDown);
                         {/* Smooth Editorial Scrim */}
                         <div className="absolute inset-x-0 bottom-0 h-[56%] bg-[linear-gradient(to_top,rgba(0,0,0,0.94)_0%,rgba(0,0,0,0.72)_46%,rgba(0,0,0,0.22)_78%,transparent_100%)] pointer-events-none" />
 
-                        {/* Top Row: Clean Frosted Recency Badge */}
-                        <div className="absolute top-2 inset-x-2 flex items-center justify-end pointer-events-none z-10">
-                          <span className="px-2 py-0.5 rounded-full bg-black/52 backdrop-blur-md border border-white/[0.13] text-[10px] font-medium text-white/90 leading-none tabular-nums">
+                        {/* Top Row: Conditional Pattern Notice Pill Left + Clean Frosted Recency Badge Right */}
+                        <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1 z-10 pointer-events-none">
+                          <div className="pointer-events-auto">
+                            <IntegrityBadgePill
+                              status={v.integrityStatus || v.integrity_status}
+                              compact
+                              onClick={() => openIntegrityProofDrawer(v.id)}
+                            />
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-black/52 backdrop-blur-md border border-white/[0.13] text-[10px] font-medium text-white/90 leading-none tabular-nums ml-auto">
                             {recency}
                           </span>
                         </div>

@@ -1,0 +1,239 @@
+import React, { useMemo, useState } from "react";
+import { Star, MapPin, Clock, ArrowDown, Globe2 } from "lucide-react";
+import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
+import { IntegrityBadgePill } from "./IntegrityBadgePill";
+
+interface UserActivityTimelineProps {
+  timeline: UserIntegrityTimelineResponse | null;
+  loading?: boolean;
+  onInspectReviewProof: (reviewId: string) => void;
+  onSelectReview?: (entry: UserTimelineEntry) => void;
+}
+
+function formatExactTime(iso: string): { local: string; utc: string } {
+  const dt = new Date(iso);
+  if (isNaN(dt.getTime())) return { local: iso, utc: iso };
+  return {
+    local: dt.toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    utc: dt.toISOString().replace("T", " ").slice(0, 16) + " UTC",
+  };
+}
+
+function formatDuration(minutes: number): string {
+  const m = Math.max(1, Math.round(minutes));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+}
+
+export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
+  timeline,
+  loading = false,
+  onInspectReviewProof,
+  onSelectReview,
+}) => {
+  const [selectedLocation, setSelectedLocation] = useState<string>("all");
+
+  const filteredEntries = useMemo(() => {
+    if (!timeline?.entries) return [];
+    if (selectedLocation === "all") return timeline.entries;
+    return timeline.entries.filter((entry) => {
+      const locLabel =
+        entry.city && entry.country
+          ? `${entry.city}, ${entry.country}`
+          : entry.city ||
+            entry.country ||
+            (entry.entityType !== "physical_place" ? "Global / Online" : "");
+      return locLabel === selectedLocation;
+    });
+  }, [timeline, selectedLocation]);
+
+  if (loading) {
+    return (
+      <div className="py-12 text-center text-xs text-zinc-400">
+        Loading activity timeline...
+      </div>
+    );
+  }
+
+  if (!timeline || timeline.entries.length === 0) {
+    return (
+      <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 py-10 px-4 text-center text-xs text-zinc-400">
+        No live photo review timeline activity yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Interactive Top Cities / Countries Breakdown Bar */}
+      {timeline.topLocations.length > 0 && (
+        <div className="space-y-2">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            Activity by Location
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedLocation("all")}
+              className={`rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
+                selectedLocation === "all"
+                  ? "bg-zinc-100 text-zinc-950 border-zinc-100"
+                  : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700"
+              }`}
+            >
+              All ({timeline.totalReviews})
+            </button>
+            {timeline.topLocations.map((loc) => {
+              const active = selectedLocation === loc.label;
+              return (
+                <button
+                  key={loc.label}
+                  type="button"
+                  onClick={() => setSelectedLocation(active ? "all" : loc.label)}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
+                    active
+                      ? "bg-zinc-100 text-zinc-950 border-zinc-100"
+                      : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700"
+                  }`}
+                >
+                  <span>{loc.label}</span>
+                  <span className="opacity-70">({loc.count})</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Chronological Timeline Entries */}
+      <div className="space-y-2.5">
+        {filteredEntries.map((entry) => {
+          const ts = formatExactTime(entry.createdAt);
+          const stars = Math.min(5, Math.max(1, Math.round(entry.rating || 5)));
+          const locText =
+            entry.city || entry.country
+              ? [entry.city, entry.country].filter(Boolean).join(", ")
+              : entry.entityType !== "physical_place"
+              ? "Global / Online"
+              : null;
+
+          return (
+            <div key={entry.reviewId} className="space-y-2">
+              <div
+                onClick={() => onSelectReview?.(entry)}
+                className="group flex items-start gap-3 rounded-2xl border border-zinc-800/80 bg-zinc-900/75 p-3 hover:border-zinc-700 transition-colors cursor-pointer"
+              >
+                {/* Live Photo Thumbnail */}
+                <div className="h-14 w-14 rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800 shrink-0">
+                  {entry.thumbnailUrl ? (
+                    <img
+                      src={entry.thumbnailUrl}
+                      alt={entry.businessName}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="h-full w-full flex items-center justify-center text-zinc-600 text-xs">
+                      Photo
+                    </div>
+                  )}
+                </div>
+
+                {/* Metadata */}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-zinc-100 truncate">
+                        {entry.businessName}
+                      </div>
+                      {locText && (
+                        <div className="flex items-center gap-1 text-[11px] text-zinc-400 truncate mt-0.5">
+                          {entry.entityType === "physical_place" ? (
+                            <MapPin className="w-3 h-3 shrink-0 text-zinc-500" />
+                          ) : (
+                            <Globe2 className="w-3 h-3 shrink-0 text-zinc-500" />
+                          )}
+                          <span className="truncate">{locText}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Whole-number 1–5 solid stars */}
+                    <div
+                      className="flex items-center gap-0.5 shrink-0"
+                      aria-label={`Rated ${stars} out of 5 stars`}
+                    >
+                      {[1, 2, 3, 4, 5].map((i) => (
+                        <Star
+                          key={i}
+                          className={`w-3 h-3 ${
+                            i <= stars
+                              ? "fill-amber-400 text-amber-400"
+                              : "text-zinc-700"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Exact Local + UTC Timestamp & Conditional Integrity Pill */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span>{ts.local}</span>
+                      <span className="hidden sm:inline text-zinc-600">({ts.utc})</span>
+                    </div>
+
+                    <IntegrityBadgePill
+                      status={entry.integrityStatus}
+                      compact
+                      onClick={() => onInspectReviewProof(entry.reviewId)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Subtle 24h Distance / Time Connector Pill to Next Earlier Physical Review */}
+              {selectedLocation === "all" && entry.connectorToPrevious && (
+                <div className="flex items-center justify-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      entry.connectorToPrevious?.isRapidGap
+                        ? onInspectReviewProof(entry.reviewId)
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-medium transition-colors ${
+                      entry.connectorToPrevious.isRapidGap
+                        ? "border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 cursor-pointer"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 cursor-default"
+                    }`}
+                  >
+                    <ArrowDown className="w-3 h-3 shrink-0" />
+                    <span>
+                      {entry.connectorToPrevious.fromCity ||
+                        entry.connectorToPrevious.fromBusinessName}{" "}
+                      →{" "}
+                      {entry.connectorToPrevious.toCity ||
+                        entry.connectorToPrevious.toBusinessName}{" "}
+                      · {entry.connectorToPrevious.distanceKm.toLocaleString()} km ·{" "}
+                      {formatDuration(entry.connectorToPrevious.elapsedMinutes)} apart
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

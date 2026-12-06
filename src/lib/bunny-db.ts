@@ -16,6 +16,8 @@ const ALL_TABLE_SCHEMAS = [
     avatar TEXT,
     bio TEXT,
     role TEXT DEFAULT 'user',
+    home_city TEXT,
+    home_country TEXT,
     data TEXT,
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -29,6 +31,7 @@ const ALL_TABLE_SCHEMAS = [
     country TEXT,
     latitude REAL,
     longitude REAL,
+    entity_type TEXT DEFAULT 'physical_place',
     logoUrl TEXT,
     bannerUrl TEXT,
     brandDomain TEXT,
@@ -53,6 +56,9 @@ const ALL_TABLE_SCHEMAS = [
     sharesCount INTEGER DEFAULT 0,
     commentsCount INTEGER DEFAULT 0,
     viewsCount INTEGER DEFAULT 0,
+    integrity_status TEXT DEFAULT 'standard',
+    integrity_risk_score INTEGER DEFAULT 0,
+    created_at_ms INTEGER,
     data TEXT,
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -162,6 +168,36 @@ const ALL_TABLE_SCHEMAS = [
     data TEXT,
     createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS review_integrity_flags (
+    id TEXT PRIMARY KEY,
+    review_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    business_id TEXT NOT NULL,
+    flag_type TEXT NOT NULL CHECK (flag_type IN ('impossible_travel', 'reviewer_ring_overlap', 'velocity_burst')),
+    severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'exclude')),
+    proof_json TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS business_integrity_summary (
+    business_id TEXT PRIMARY KEY,
+    active_alert_type TEXT,
+    counted_review_count INTEGER DEFAULT 0,
+    excluded_review_count INTEGER DEFAULT 0,
+    flagged_soft_count INTEGER DEFAULT 0,
+    isolated_avg_rating REAL DEFAULT 0,
+    burst_summary_json TEXT,
+    overlap_summary_json TEXT,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS integrity_appeals (
+    id TEXT PRIMARY KEY,
+    flag_id TEXT NOT NULL,
+    review_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    note TEXT NOT NULL,
+    status TEXT DEFAULT 'open' CHECK (status IN ('open', 'reviewed')),
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
   )`
 ];
 
@@ -233,7 +269,10 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
       "notifications",
       "businessClaims",
       "follows",
-      "agencies"
+      "agencies",
+      "review_integrity_flags",
+      "business_integrity_summary",
+      "integrity_appeals"
     ];
 
     for (const tbl of tables) {
@@ -677,7 +716,49 @@ export async function initBunnyDbSchema() {
       data TEXT,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS review_integrity_flags (
+      id TEXT PRIMARY KEY,
+      review_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      business_id TEXT NOT NULL,
+      flag_type TEXT NOT NULL CHECK (flag_type IN ('impossible_travel', 'reviewer_ring_overlap', 'velocity_burst')),
+      severity TEXT NOT NULL CHECK (severity IN ('info', 'warning', 'exclude')),
+      proof_json TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS business_integrity_summary (
+      business_id TEXT PRIMARY KEY,
+      active_alert_type TEXT,
+      counted_review_count INTEGER DEFAULT 0,
+      excluded_review_count INTEGER DEFAULT 0,
+      flagged_soft_count INTEGER DEFAULT 0,
+      isolated_avg_rating REAL DEFAULT 0,
+      burst_summary_json TEXT,
+      overlap_summary_json TEXT,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS integrity_appeals (
+      id TEXT PRIMARY KEY,
+      flag_id TEXT NOT NULL,
+      review_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      note TEXT NOT NULL,
+      status TEXT DEFAULT 'open' CHECK (status IN ('open', 'reviewed')),
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )`
+  ];
+
+  const integrityIndexes = [
+    "CREATE INDEX IF NOT EXISTS idx_reviews_user_created ON videoReviews (userId, created_at_ms DESC, createdAt DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_reviews_place_created ON videoReviews (placeId, created_at_ms DESC, createdAt DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_reviews_integrity_status ON videoReviews (integrity_status)",
+    "CREATE INDEX IF NOT EXISTS idx_flags_review_id ON review_integrity_flags (review_id)",
+    "CREATE INDEX IF NOT EXISTS idx_flags_user_id ON review_integrity_flags (user_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_flags_business_id ON review_integrity_flags (business_id, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_flags_type ON review_integrity_flags (flag_type)",
+    "CREATE INDEX IF NOT EXISTS idx_appeals_flag_id ON integrity_appeals (flag_id)",
+    "CREATE INDEX IF NOT EXISTS idx_appeals_user_id ON integrity_appeals (user_id)"
   ];
 
   try {
@@ -691,6 +772,16 @@ export async function initBunnyDbSchema() {
     try { await client.execute("ALTER TABLE places ADD COLUMN bannerUrl TEXT"); } catch (e) {}
     try { await client.execute("ALTER TABLE places ADD COLUMN brandDomain TEXT"); } catch (e) {}
     try { await client.execute("ALTER TABLE places ADD COLUMN website TEXT"); } catch (e) {}
+    // Review Integrity & Activity Timeline backwards-compatible column migrations
+    try { await client.execute("ALTER TABLE users ADD COLUMN home_city TEXT"); } catch (e) {}
+    try { await client.execute("ALTER TABLE users ADD COLUMN home_country TEXT"); } catch (e) {}
+    try { await client.execute("ALTER TABLE places ADD COLUMN entity_type TEXT DEFAULT 'physical_place'"); } catch (e) {}
+    try { await client.execute("ALTER TABLE videoReviews ADD COLUMN integrity_status TEXT DEFAULT 'standard'"); } catch (e) {}
+    try { await client.execute("ALTER TABLE videoReviews ADD COLUMN integrity_risk_score INTEGER DEFAULT 0"); } catch (e) {}
+    try { await client.execute("ALTER TABLE videoReviews ADD COLUMN created_at_ms INTEGER"); } catch (e) {}
+    for (const idxSql of integrityIndexes) {
+      try { await client.execute(idxSql); } catch (e) {}
+    }
     // Ensure anonymous users with blank email store NULL rather than '' so SQLite UNIQUE(email) allows multiple anonymous accounts
     try { await client.execute("UPDATE users SET email = NULL WHERE email = ''"); } catch (e) {}
     // Strict Author Immutability: Database never modifies or overrides review author names.

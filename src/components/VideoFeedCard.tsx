@@ -36,6 +36,8 @@ import { triggerHaptic } from "../utils/haptics";
 import { preloadBusinessAssets, preloadImage } from "../utils/preloadUtils";
 import { generateGoogleLetterAvatarSvg } from "../lib/avatar";
 import { getRoundedRating } from "./CopoStarRating";
+import { IntegrityBadgePill } from "./integrity/IntegrityBadgePill";
+import { openIntegrityProofDrawer } from "../utils/integrityEvents";
 
 interface VideoFeedCardProps {
   video: VideoReview;
@@ -798,6 +800,11 @@ export const VideoFeedCard: React.FC<VideoFeedCardProps> = ({
                 <span className="text-[11.5px] sm:text-[12px] font-medium text-white/85 leading-none tracking-[-0.01em] drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)] truncate">
                   {cardCategoryInfo.badgeLabel}
                 </span>
+                <IntegrityBadgePill
+                  status={video.integrityStatus || video.integrity_status}
+                  compact
+                  onClick={() => openIntegrityProofDrawer(video.id)}
+                />
               </div>
 
               {/* Line 2: Clickable Business Brand Identity (Opens Business Profile) */}
