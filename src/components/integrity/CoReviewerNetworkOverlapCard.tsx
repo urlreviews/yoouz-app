@@ -7,7 +7,6 @@ import {
   MapPin,
   Clock,
   User,
-  CheckCircle2,
   Globe2,
   Layers,
 } from "lucide-react";
@@ -57,7 +56,6 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
 }) => {
   const overlaps = report?.overlaps || [];
   const matrix = report?.networkMatrix || null;
-  const checkedCount = report?.checkedReviewsCount ?? 0;
   const hasOverlaps = overlaps.length > 0 || Boolean(matrix && matrix.businesses.length >= 2);
   const hasHighSeverity =
     overlaps.some((m) => m.sharedReviewerCount >= 3 || m.windowLabel === "within 24h") ||
@@ -81,14 +79,6 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
           No shared reviewer groups found across other businesses
           {contextLabel ? ` for ${contextLabel}` : ""}.
         </p>
-
-        <div className="flex items-center gap-1.5 pt-0.5 text-xs text-zinc-400 tabular-nums">
-          <CheckCircle2 className="w-3.5 h-3.5 text-[#E8C78A]/80 shrink-0" />
-          <span>
-            Checked across {checkedCount.toLocaleString()} live{" "}
-            {checkedCount === 1 ? "review" : "reviews"}
-          </span>
-        </div>
       </div>
     );
   }
@@ -385,14 +375,6 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
           })}
         </div>
       )}
-
-      <div className="flex items-center gap-1.5 text-xs text-zinc-400 pt-0.5 tabular-nums">
-        <CheckCircle2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-        <span>
-          Checked across {checkedCount.toLocaleString()} live{" "}
-          {checkedCount === 1 ? "review" : "reviews"}
-        </span>
-      </div>
     </div>
   );
 };

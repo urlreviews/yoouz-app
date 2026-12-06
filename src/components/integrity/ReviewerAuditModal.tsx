@@ -31,8 +31,8 @@ interface ReviewerAuditModalProps {
 }
 
 /**
- * Centered Obsidian & Champagne-Gold Reviewer Transparency Report (Desktop)
- * & Tabbed Bottom Sheet (Mobile). Designed for effortless 3-second clarity.
+ * Centered Obsidian & Champagne-Gold Reviewer Full Report (Desktop) & Tabbed Bottom Sheet (Mobile).
+ * Uses bounded flex columns + portal wheel isolation so both columns scroll effortlessly.
  */
 export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   isOpen,
@@ -67,7 +67,6 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   const cluster = timeline?.clusterStatus;
   const liveNotices = timeline?.liveNotices || [];
   const networkOverlaps = timeline?.coReviewerNetworkOverlap?.overlaps || [];
-  const checkedReviewsCount = timeline?.coReviewerNetworkOverlap?.checkedReviewsCount ?? 0;
   const hasNotices =
     liveNotices.length > 0 ||
     networkOverlaps.length > 0 ||
@@ -98,6 +97,8 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
       aria-label={`${displayName} review report`}
       className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex items-end md:items-center justify-center p-0 md:p-6 lg:p-8 animate-in fade-in duration-150"
       onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
     >
       <div
         className="w-full md:max-w-5xl h-[92dvh] md:h-[86vh] md:max-h-[840px] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.11] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
@@ -174,7 +175,7 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           </button>
         </header>
 
-        {/* Plain-English 3-Second Verdict Banner (Warm Gold when clean, Amber/Red when flagged) */}
+        {/* Plain-English 3-Second Verdict Banner */}
         <div
           className={`px-5 md:px-6 py-3 border-b border-white/[0.08] shrink-0 flex items-start sm:items-center gap-3 ${
             hasNotices
@@ -211,15 +212,14 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
               <>
                 <span className="font-semibold text-[#E8C78A]">No suspicious patterns found.</span>{" "}
                 <span className="text-zinc-300">
-                  Checked across {checkedReviewsCount.toLocaleString()} live reviews — no shared
-                  reviewer rings or rating surges detected.
+                  No shared reviewer rings, rating surges, or unusual travel patterns detected.
                 </span>
               </>
             )}
           </p>
         </div>
 
-        {/* Mobile Segmented Switcher (Zero Nested Scrolling on Phones) */}
+        {/* Mobile Segmented Switcher */}
         <div className="md:hidden px-4 py-2.5 border-b border-white/[0.07] bg-[#070709] shrink-0">
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 border border-white/[0.08]">
             <button
@@ -256,13 +256,13 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           </div>
         </div>
 
-        {/* Body: 2-Column Split on Desktop (md+), Clean Single-Scroll Active Tab on Mobile */}
-        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 md:divide-x divide-white/[0.08] overflow-hidden">
-          {/* Left Pane: KPIs + Shared Reviewers + Notices + Charts + Username History */}
+        {/* Bounded Flex Body: Independent Smooth Scrolling in Both Desktop Columns & Active Mobile Tab */}
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row md:divide-x divide-white/[0.08] overflow-hidden">
+          {/* Left Pane: KPIs + Shared Reviewers + Notices + Full Charts + Username History */}
           <div
             className={`${
               mobileTab === "summary" ? "flex-1 block" : "hidden"
-            } md:block md:col-span-5 min-h-0 overflow-y-auto p-5 space-y-5 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent`}
+            } md:block md:w-[44%] md:shrink-0 h-full min-h-0 overflow-y-auto overscroll-contain p-5 pb-8 space-y-5 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
           >
             {/* Quick Scannable KPI Tiles */}
             <div className="grid grid-cols-3 gap-2.5 tabular-nums">
@@ -355,7 +355,7 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           <div
             className={`${
               mobileTab === "timeline" ? "flex-1 block" : "hidden"
-            } md:block md:col-span-7 min-h-0 overflow-y-auto p-5 bg-[#050506] scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent`}
+            } md:block md:flex-1 h-full min-h-0 overflow-y-auto overscroll-contain p-5 pb-8 bg-[#050506] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
           >
             <UserActivityTimeline
               timeline={timeline}

@@ -27,7 +27,8 @@ interface BusinessAuditDrawerProps {
 
 /**
  * Centered Obsidian & Champagne-Gold Business Review Transparency Modal (Desktop)
- * & Tabbed Bottom Sheet (Mobile). Designed for 3-second everyday clarity.
+ * & Tabbed Bottom Sheet (Mobile). Bounded flex columns + portal wheel isolation ensure
+ * effortless native scrolling on every device.
  */
 export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   isOpen,
@@ -75,7 +76,6 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   const passkeyPct = summary?.passkeyVerifiedPct || 0;
   const spread = summary?.reviewerLocationSpread;
   const velocity = summary?.velocityStats;
-  const checkedReviewsCount = summary?.coReviewerNetworkOverlap?.checkedReviewsCount ?? 0;
   const isOnlineBrand = summary?.venueMode === "online";
 
   const venueLabel = isOnlineBrand
@@ -98,6 +98,8 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
       aria-label={`${businessName} review transparency`}
       className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-md flex items-end md:items-center justify-center p-0 md:p-6 animate-in fade-in duration-150"
       onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
     >
       <div
         className="w-full md:max-w-4xl h-[92dvh] md:h-[85vh] md:max-h-[820px] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.11] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
@@ -108,7 +110,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           <div className="w-10 h-1 rounded-full bg-white/15" />
         </div>
 
-        {/* Clean Single-Row Modal Header (Zero Pill Clutter) */}
+        {/* Clean Single-Row Modal Header */}
         <header className="px-5 md:px-6 py-4 border-b border-white/[0.08] bg-[#070709] flex items-center justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-white truncate tracking-tight">
@@ -149,7 +151,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           </button>
         </header>
 
-        {/* Single Clear 3-Second Verdict Bar (Warm Gold when clean, Amber/Red only when flagged) */}
+        {/* Single Clear 3-Second Verdict Bar */}
         {!loading && summary && (
           <div
             className={`px-5 md:px-6 py-3 border-b border-white/[0.08] shrink-0 flex items-start sm:items-center gap-3 ${
@@ -187,8 +189,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                 <>
                   <span className="font-semibold text-[#E8C78A]">All 5 checks passed.</span>{" "}
                   <span className="text-zinc-300">
-                    No shared reviewer rings, sudden surges, or duplicate reviews across{" "}
-                    {checkedReviewsCount.toLocaleString()} live reviews.
+                    No shared reviewer rings, sudden surges, or copy-paste reviews detected.
                   </span>
                 </>
               )}
@@ -196,7 +197,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           </div>
         )}
 
-        {/* Mobile Segmented Switcher (Zero Nested Scrolling on Phones) */}
+        {/* Mobile Segmented Switcher */}
         <div className="md:hidden px-4 py-2.5 border-b border-white/[0.07] bg-[#070709] shrink-0">
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 border border-white/[0.08]">
             <button
@@ -233,13 +234,13 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           </div>
         </div>
 
-        {/* Body: 2-Column Split on Desktop, Single Clean Active Tab on Mobile */}
-        <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-12 md:divide-x divide-white/[0.08] overflow-hidden">
+        {/* Bounded Flex Body: Smooth Independent Scrolling on Desktop & Mobile */}
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row md:divide-x divide-white/[0.08] overflow-hidden">
           {/* Left Column: Activity + Verified Accounts + Reviewer Locations */}
           <div
             className={`${
               mobileTab === "overview" ? "flex-1 block" : "hidden"
-            } md:block md:col-span-6 min-h-0 overflow-y-auto p-5 md:p-6 space-y-6 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent`}
+            } md:block md:w-1/2 md:shrink-0 h-full min-h-0 overflow-y-auto overscroll-contain p-5 md:p-6 pb-8 space-y-6 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
           >
             {loading && !summary ? (
               <div className="py-12 text-center text-sm text-zinc-400">
@@ -469,7 +470,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           <div
             className={`${
               mobileTab === "checks" ? "flex-1 block" : "hidden"
-            } md:block md:col-span-6 min-h-0 overflow-y-auto p-5 md:p-6 space-y-5 bg-[#050506] scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent`}
+            } md:block md:flex-1 h-full min-h-0 overflow-y-auto overscroll-contain p-5 md:p-6 pb-8 space-y-5 bg-[#050506] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-white">Review Pattern Checks</h3>
@@ -498,7 +499,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
               }}
             />
 
-            {/* Active Pattern Notices (shown whenever any burst, cluster, or swap is flagged) */}
+            {/* Active Pattern Notices */}
             {(liveNotices.length > 0 || Boolean(summary?.clusterStatus?.detected)) && (
               <LiveIntegrityNoticesPanel
                 notices={liveNotices}

@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
 import { IntegrityBadgePill } from "./IntegrityBadgePill";
-import { ReviewerAuditCharts } from "./ReviewerAuditCharts";
 import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
 
 interface UserActivityTimelineProps {
@@ -106,7 +105,6 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
   const cluster = timeline.clusterStatus;
   const liveNotices = timeline.liveNotices || [];
   const overlapCount = timeline.coReviewerNetworkOverlap?.overlaps?.length || 0;
-  const checkedCount = timeline.coReviewerNetworkOverlap?.checkedReviewsCount ?? 0;
   const hasAnyFlag = liveNotices.length > 0 || overlapCount > 0 || Boolean(cluster?.detected);
 
   return (
@@ -120,9 +118,9 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
         </div>
       ) : (
         <>
-          {/* Single Unified Review Transparency Row (replaces 2 redundant stacked status boxes) */}
+          {/* Single Clean Transparency Strip — charts live spaciously inside Full Report */}
           {hasAnyFlag ? (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <LiveIntegrityNoticesPanel
                 notices={liveNotices}
                 clusterStatus={cluster}
@@ -142,14 +140,14 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                         ? `${overlapCount} shared reviewer ${
                             overlapCount === 1 ? "overlap" : "overlaps"
                           } detected`
-                        : "Inspect full pattern details"}
+                        : "Inspect full pattern report"}
                     </div>
-                    <div className="text-xs text-zinc-300 tabular-nums">
-                      Checked across {checkedCount.toLocaleString()} live reviews
+                    <div className="text-xs text-zinc-300 truncate">
+                      View ratings, posting pace &amp; shared venues
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#E8C78A] whitespace-nowrap">
-                    <span>Full Report</span>
+                    <span>Report</span>
                     <ChevronRight className="w-3.5 h-3.5" />
                   </span>
                 </button>
@@ -168,65 +166,59 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                   <div className="text-[13px] font-semibold text-white truncate">
                     All review checks clear
                   </div>
-                  <div className="text-xs text-zinc-400 tabular-nums truncate">
-                    0 shared reviewer rings · {checkedCount.toLocaleString()} reviews checked
+                  <div className="text-xs text-zinc-400 truncate">
+                    View ratings, pace &amp; location history
                   </div>
                 </div>
               </div>
               {onExpandFullView && (
-                <span className="inline-flex items-center gap-1 shrink-0 text-xs font-medium text-[#E8C78A] whitespace-nowrap">
-                  <span>Full Report</span>
+                <span className="inline-flex items-center gap-0.5 shrink-0 text-xs font-medium text-[#E8C78A] whitespace-nowrap">
+                  <span>Open</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               )}
             </button>
           )}
-
-          {/* Clean Segmented Charts (Ratings | Activity | Places) */}
-          <ReviewerAuditCharts timeline={timeline} mode="compact" />
         </>
       )}
 
-      {/* Interactive Location Filter Row */}
+      {/* Clean Single-Row Horizontal Location Filter */}
       {timeline.topLocations.length > 0 && (
-        <div className="space-y-2">
-          <div className="text-xs font-medium text-zinc-400">Filter by location</div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedLocation("all")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
-                selectedLocation === "all"
-                  ? "bg-white text-zinc-950 border-white font-semibold"
-                  : "bg-white/[0.03] text-zinc-300 border-white/[0.09] hover:border-white/[0.2]"
-              }`}
-            >
-              All ({timeline.totalReviews})
-            </button>
-            {timeline.topLocations.map((loc) => {
-              const active = selectedLocation === loc.label;
-              return (
-                <button
-                  key={loc.label}
-                  type="button"
-                  onClick={() => setSelectedLocation(active ? "all" : loc.label)}
-                  className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
-                    active
-                      ? "bg-white text-zinc-950 border-white font-semibold"
-                      : "bg-white/[0.03] text-zinc-300 border-white/[0.09] hover:border-white/[0.2]"
-                  }`}
-                >
-                  <span>{loc.label}</span>
-                  <span className="opacity-70">({loc.count})</span>
-                </button>
-              );
-            })}
-          </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setSelectedLocation("all")}
+            className={`rounded-full px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              selectedLocation === "all"
+                ? "bg-white text-zinc-950 border-white font-semibold"
+                : "bg-white/[0.03] text-zinc-300 border-white/[0.09] hover:border-white/[0.2]"
+            }`}
+          >
+            All ({timeline.totalReviews})
+          </button>
+          {timeline.topLocations.map((loc) => {
+            const active = selectedLocation === loc.label;
+            return (
+              <button
+                key={loc.label}
+                type="button"
+                onClick={() => setSelectedLocation(active ? "all" : loc.label)}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? "bg-white text-zinc-950 border-white font-semibold"
+                    : "bg-white/[0.03] text-zinc-300 border-white/[0.09] hover:border-white/[0.2]"
+                }`}
+              >
+                <span>{loc.label}</span>
+                <span className="opacity-70">({loc.count})</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
       {/* Chronological Timeline Entries */}
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         {filteredEntries.map((entry) => {
           const ts = formatExactTime(entry.createdAt);
           const stars = Math.min(5, Math.max(1, Math.round(entry.rating || 5)));
@@ -260,7 +252,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
             <div key={entry.reviewId} className="space-y-2">
               <div
                 onClick={() => onSelectReview?.(entry)}
-                className="group flex items-start gap-3.5 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5 hover:border-white/[0.18] transition-colors cursor-pointer"
+                className="group flex items-start gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3 hover:border-white/[0.18] transition-colors cursor-pointer"
               >
                 {/* Live Photo Thumbnail */}
                 <div className="h-14 w-14 rounded-xl overflow-hidden bg-zinc-950 border border-white/[0.08] shrink-0">
@@ -279,7 +271,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                 </div>
 
                 {/* Metadata */}
-                <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-[13.5px] font-semibold text-white truncate">
@@ -321,12 +313,16 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                     </div>
                   </div>
 
-                  {/* Exact Local + UTC Timestamp & Conditional Notice Badge */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono">
+                  {/* Clean Single-Line Timestamp (full UTC shown in spacious Full Report modal) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 font-mono truncate">
                       <Clock className="w-3 h-3 shrink-0 text-zinc-500" />
-                      <span>{ts.local}</span>
-                      <span className="hidden sm:inline text-zinc-500">({ts.utc})</span>
+                      <span className="truncate">{ts.local}</span>
+                      {hideTopSummary && (
+                        <span className="hidden sm:inline text-zinc-500 shrink-0">
+                          ({ts.utc})
+                        </span>
+                      )}
                     </div>
 
                     <IntegrityBadgePill
@@ -354,7 +350,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                         ? onInspectReviewProof(entry.reviewId)
                         : undefined
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1 text-[11px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors max-w-full ${
                       isImpossible
                         ? "border-red-500/45 bg-red-500/15 text-red-300 hover:bg-red-500/25 cursor-pointer"
                         : isRapid
@@ -368,19 +364,18 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                       <ArrowDown className="w-3 h-3 shrink-0" />
                     )}
                     {conn.mode === "online" ? (
-                      <span>Online order · {formatDuration(conn.elapsedMinutes)} apart</span>
+                      <span className="truncate">
+                        Online order · {formatDuration(conn.elapsedMinutes)} apart
+                      </span>
                     ) : (
-                      <>
-                        {isImpossible && <span className="font-semibold">Impossible Travel ·</span>}
-                        {conn.fromCity && conn.toCity && conn.fromCity !== conn.toCity && (
-                          <span className="hidden sm:inline">
-                            {conn.fromCity} → {conn.toCity} ·
-                          </span>
-                        )}
-                        <span>{conn.distanceKm!.toLocaleString()} km</span>
-                        <span>·</span>
-                        <span>{formatDuration(conn.elapsedMinutes)} apart</span>
-                      </>
+                      <span className="truncate">
+                        {isImpossible ? "Impossible Travel · " : ""}
+                        {conn.fromCity && conn.toCity && conn.fromCity !== conn.toCity
+                          ? `${conn.fromCity} → ${conn.toCity} · `
+                          : ""}
+                        {conn.distanceKm!.toLocaleString()} km ·{" "}
+                        {formatDuration(conn.elapsedMinutes)} apart
+                      </span>
                     )}
                   </button>
                 </div>

@@ -382,12 +382,14 @@ export const ActivityProofDrawer: React.FC<ActivityProofDrawerProps> = ({
     <div
       className="fixed inset-0 z-[10010] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
       onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
       aria-label="Activity Pattern Notice"
     >
       <div
-        className="w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl"
+        className="w-full sm:max-w-lg max-h-[88vh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
