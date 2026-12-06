@@ -171,6 +171,7 @@ export interface UserTimelineEntry {
   reviewId: string;
   businessId: string;
   businessName: string;
+  category?: string | null;
   entityType: EntityType;
   venueMode: VenueMode;
   city?: string | null;

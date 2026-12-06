@@ -370,11 +370,12 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
       console.warn("⚠️ [BunnyDB] Incremental review_photos sync notice:", e?.message || e);
     }
 
-    // Ensure legacy demo profile rename & physical/online venue modes stay clean after remote sync
+    // Ensure legacy demo profile rename, physical/online venue modes, and verified business locations stay clean after remote sync
     try {
       const cleanupSqls = [
         `UPDATE users SET name = 'Elena Conti', firstName = 'Elena', lastName = 'Conti', home_city = COALESCE(NULLIF(home_city, ''), 'Milan'), home_country = COALESCE(NULLIF(home_country, ''), 'Italy'), data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE id = 'usr_sofia_rossi' OR LOWER(name) IN ('sofia rossi', 'elena rossi')`,
         `UPDATE videoReviews SET authorName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE userId = 'usr_sofia_rossi' OR LOWER(authorName) IN ('sofia rossi', 'elena rossi') OR data LIKE '%Sofia Rossi%' OR data LIKE '%Elena Rossi%'`,
+        `UPDATE users SET data = REPLACE(data, 'Sofia Rossi', 'Elena Conti') WHERE data LIKE '%Sofia Rossi%'`,
         `UPDATE comments SET userName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti') WHERE userId = 'usr_sofia_rossi' OR LOWER(userName) = 'sofia rossi'`,
         `UPDATE videoReviews SET venue_mode = 'online', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"Beaverton, OR"', '"placeCity":"Online","venueMode":"online"'), '"placeAddress":"One Bowerman Dr"', '"placeAddress":""'), '"placeCountry":"United States"', '"placeCountry":""'), '"placeCountry":"USA"', '"placeCountry":""') WHERE id = 'rev_w3_nike_45'`,
         `UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(data, '"placeCity":"Online"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4654,"placeLongitude":9.1943'), '"placeCountry":"United States"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"') WHERE id = 'rev_zara_apparel_01'`,
@@ -384,11 +385,596 @@ function syncRemoteToLocalBackground(remoteClient: Client, localClient: Client):
         await localClient.execute(sql).catch(() => {});
         if (remoteClient) await remoteClient.execute(sql).catch(() => {});
       }
+      await auditAndRepairBunnyDbLocations(localClient, remoteClient);
     } catch {}
   };
 
   initialRemoteSyncPromise = runSync().catch(() => {});
   return initialRemoteSyncPromise;
+}
+
+const CCTLD_EXPECTED_COUNTRY: Array<[string, string]> = [
+  [".co.uk", "United Kingdom"],
+  [".org.uk", "United Kingdom"],
+  [".uk", "United Kingdom"],
+  [".com.ph", "Philippines"],
+  [".ph", "Philippines"],
+  [".co.il", "Israel"],
+  [".il", "Israel"],
+  [".com.mx", "Mexico"],
+  [".mx", "Mexico"],
+  [".com.sg", "Singapore"],
+  [".sg", "Singapore"],
+  [".com.au", "Australia"],
+  [".au", "Australia"],
+  [".com.br", "Brazil"],
+  [".br", "Brazil"],
+  [".co.jp", "Japan"],
+  [".jp", "Japan"],
+  [".co.nz", "New Zealand"],
+  [".nz", "New Zealand"],
+  [".co.za", "South Africa"],
+  [".za", "South Africa"],
+  [".com.tr", "Turkey"],
+  [".tr", "Turkey"],
+  [".be", "Belgium"],
+  [".de", "Germany"],
+  [".fr", "France"],
+  [".nl", "Netherlands"],
+  [".it", "Italy"],
+  [".es", "Spain"],
+  [".ca", "Canada"],
+  [".ch", "Switzerland"],
+  [".pt", "Portugal"],
+  [".se", "Sweden"],
+  [".no", "Norway"],
+  [".dk", "Denmark"],
+  [".pl", "Poland"],
+  [".ie", "Ireland"],
+  [".at", "Austria"],
+];
+
+interface VerifiedVenuePatch {
+  city: string;
+  country: string;
+  address?: string;
+  latitude: number | null;
+  longitude: number | null;
+  entityType?: string;
+}
+
+const VERIFIED_VENUE_PATCHES: Record<string, VerifiedVenuePatch> = {
+  "izci.be": { city: "Ghent", country: "Belgium", address: "Ghent, Belgium", latitude: 51.0543, longitude: 3.7174, entityType: "physical_place" },
+  "lernerandrowe.com": { city: "Phoenix, AZ", country: "United States", address: "2701 E Camelback Rd #140", latitude: 33.5092, longitude: -112.0238, entityType: "physical_place" },
+  "pintoartmuseum.ph": { city: "Antipolo", country: "Philippines", address: "Antipolo, Philippines", latitude: 14.5829, longitude: 121.1636, entityType: "physical_place" },
+  "cellercanroca.com": { city: "Girona", country: "Spain", address: "Carrer de Can Sunyer 48, Girona", latitude: 41.9933, longitude: 2.8077, entityType: "physical_place" },
+  "refalo.legal": { city: "Valletta", country: "Malta", address: "Valletta, Malta", latitude: 35.8989, longitude: 14.5146, entityType: "physical_place" },
+  "makicafe.com": { city: "Rockville, MD", country: "United States", latitude: 39.0757918, longitude: -77.1528, entityType: "physical_place" },
+  "benchdepot.com": { city: "San Diego, CA", country: "United States", latitude: null, longitude: null, entityType: "physical_place" },
+  "bclaw.au": { city: "Adelaide", country: "Australia", latitude: null, longitude: null, entityType: "physical_place" },
+  "upperview-regalia.com": { city: "Kuala Lumpur", country: "Malaysia", latitude: null, longitude: null, entityType: "physical_place" },
+  "brightandbeautifulhome.com": { city: "Leeds", country: "United Kingdom", latitude: null, longitude: null, entityType: "physical_place" },
+  "mercadolibre.com.mx": { city: "Mexico City", country: "Mexico", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "philips.nl": { city: "Amsterdam", country: "Netherlands", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "praktijk-nexus.nl": { city: "", country: "Netherlands", address: "", latitude: null, longitude: null },
+  "rtp.pt": { city: "Lisbon", country: "Portugal", address: "", latitude: null, longitude: null },
+  "inovo.com.sg": { city: "Singapore", country: "Singapore", address: "", latitude: null, longitude: null },
+  "springinv.com": { city: "Geneva", country: "Switzerland", latitude: null, longitude: null },
+  "cherry.vc": { city: "Berlin", country: "Germany", latitude: 52.5285466, longitude: 13.4033307 },
+  "strideconsumer.com": { city: "Boston", country: "United States", latitude: 42.3511651, longitude: -71.0516552 },
+  "jamjarinvestments.com": { city: "London", country: "United Kingdom", latitude: null, longitude: null },
+  "amity.vc": { city: "San Francisco", country: "United States", latitude: null, longitude: null },
+  "couchcleaning.nyc": { city: "New York", country: "United States", latitude: null, longitude: null },
+  "apple.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "nike.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "mcdonalds.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "zara.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "dunkindonuts.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "jollibee.com.ph": { city: "", country: "Philippines", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "hilton.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "fourseasons.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "7-eleven.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "havanna.com": { city: "", country: "Argentina", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "bk.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "nivea.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "sephora.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "adidas.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "uniqlo.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "calvinklein.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "dominos.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "jetblue.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "aa.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "delta.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "amazon.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "doordash.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "wolt.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "batterymart.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "hocoofficial.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "sony.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "guesswatches.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "flipper.net": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "cetaphil.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "linear.app": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+  "cnn.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "online_service" },
+};
+
+function isFakeNycCoords(lat: number | null, lng: number | null, city: string): boolean {
+  if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (Math.abs(lat - 40.7128) < 0.001 && Math.abs(lng - (-74.006)) < 0.001) {
+    return !/\b(new york|nyc|manhattan|brooklyn|queens|bronx)\b/i.test(city || "");
+  }
+  return false;
+}
+
+function isFakePhoenixCoords(lat: number | null, lng: number | null, id: string, address: string, name: string): boolean {
+  if (lat == null || lng == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  if (Math.abs(lat - 33.4484) < 0.001 && Math.abs(lng - (-112.074)) < 0.001) {
+    if (id === "lernerandrowe.com") return false;
+    return !/\b(phoenix|scottsdale|tempe|arizona|az)\b/i.test(`${address} ${name}`);
+  }
+  return false;
+}
+
+function getCcTldCountry(domainOrId: string): string | null {
+  const host = String(domainOrId || "")
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split("/")[0];
+  if (!host || !host.includes(".")) return null;
+  for (const [tld, country] of CCTLD_EXPECTED_COUNTRY) {
+    if (host.endsWith(tld)) return country;
+  }
+  return null;
+}
+
+export async function auditAndRepairBunnyDbLocations(localClient: Client, remoteClient: Client | null): Promise<void> {
+  const flushBatch = async (stmts: InStatement[]) => {
+    if (stmts.length === 0) return;
+    const CHUNK = 50;
+    for (let i = 0; i < stmts.length; i += CHUNK) {
+      const chunk = stmts.slice(i, i + CHUNK);
+      await localClient.batch(chunk, "write").catch(async () => {
+        for (const s of chunk) await localClient.execute(s).catch(() => {});
+      });
+      if (remoteClient) {
+        await withTimeout(remoteClient.batch(chunk, "write"), 12000, "BunnyDB location batch timeout").catch(async () => {
+          for (const s of chunk) {
+            await withTimeout(remoteClient.execute(s), 8000, "BunnyDB location row timeout").catch(() => {});
+          }
+        });
+      }
+    }
+  };
+
+  try {
+    const placesRs = await localClient.execute(
+      "SELECT id, name, address, city, country, latitude, longitude, brandDomain, website, entity_type, data FROM places"
+    );
+    const updateStmts: InStatement[] = [];
+    let repairedPlaces = 0;
+
+    for (const row of placesRs.rows as any[]) {
+      const id = String(row.id || "").trim();
+      if (!id) continue;
+      const lowerId = id.toLowerCase();
+      const name = String(row.name || "");
+      let city = String(row.city || "").trim();
+      let country = String(row.country || "").trim();
+      let address = String(row.address || "").trim();
+      let lat: number | null = row.latitude != null && row.latitude !== "" ? Number(row.latitude) : null;
+      let lng: number | null = row.longitude != null && row.longitude !== "" ? Number(row.longitude) : null;
+      if (lat != null && !Number.isFinite(lat)) lat = null;
+      if (lng != null && !Number.isFinite(lng)) lng = null;
+      if (lat === 0 && lng === 0) {
+        lat = null;
+        lng = null;
+      }
+      let entityType = String(row.entity_type || "physical_place");
+      let changed = false;
+
+      const patch = VERIFIED_VENUE_PATCHES[lowerId];
+      if (patch) {
+        if (city !== patch.city) { city = patch.city; changed = true; }
+        if (country !== patch.country) { country = patch.country; changed = true; }
+        if (patch.address !== undefined && address !== patch.address) { address = patch.address; changed = true; }
+        if (lat !== patch.latitude || lng !== patch.longitude) {
+          lat = patch.latitude;
+          lng = patch.longitude;
+          changed = true;
+        }
+        if (patch.entityType && entityType !== patch.entityType) {
+          entityType = patch.entityType;
+          changed = true;
+        }
+      } else {
+        const domainStr = String(row.brandDomain || id || row.website || "").toLowerCase();
+        const ccCountry = getCcTldCountry(domainStr);
+
+        // 1. Strip fake Manhattan NYC (40.7128, -74.006) coords on non-NYC venues
+        if (isFakeNycCoords(lat, lng, city)) {
+          lat = null;
+          lng = null;
+          changed = true;
+        }
+
+        // 2. Strip fake Phoenix centroid (33.4484, -112.074) on non-Phoenix venues
+        if (isFakePhoenixCoords(lat, lng, lowerId, address, name)) {
+          lat = null;
+          lng = null;
+          if (/^phoenix\b/i.test(city)) city = "";
+          changed = true;
+        }
+
+        // 3. Strip scraper-poisoned "Gent" (from "agent"/"urgent") on non-.be domains
+        if (/^gent$/i.test(city) && !domainStr.includes(".be") && !/\b(gent|ghent|belgium)\b/i.test(`${name} ${address}`)) {
+          city = "";
+          if (/^belgium$/i.test(country)) country = "";
+          lat = null;
+          lng = null;
+          changed = true;
+        }
+
+        // 4. Strip scraper-poisoned "Rome" (from "chrome"/"frome") on non-.it domains
+        if (/^rome$/i.test(city) && !domainStr.includes(".it") && !/\b(rome|roma|italy)\b/i.test(`${name} ${address}`)) {
+          city = "";
+          if (/^(italy|israel)$/i.test(country)) country = "";
+          lat = null;
+          lng = null;
+          changed = true;
+        }
+
+        // 5. Strip bogus "Israel" country when neither domain nor city/name/address indicates Israel
+        if (/^israel$/i.test(country) && !domainStr.includes(".il") && !/\b(israel|tel aviv|jerusalem|haifa|eilat|herzliya|ramat gan|netanya)\b/i.test(`${name} ${city} ${address}`)) {
+          country = "";
+          if (/^(online|rome|gent|geneva)$/i.test(city)) city = "";
+          lat = null;
+          lng = null;
+          changed = true;
+        }
+
+        // 6. Enforce ccTLD vs stored country consistency (e.g., .be, .co.uk, .de, .fr, .ph, .il, .mx, .pt, .sg)
+        if (ccCountry && country) {
+          const normStored = country.toLowerCase();
+          const normExpected = ccCountry.toLowerCase();
+          const ukAliasMatch = normExpected === "united kingdom" && (normStored === "uk" || normStored === "england" || normStored === "britain");
+          if (!normStored.includes(normExpected) && !ukAliasMatch) {
+            city = "";
+            country = ccCountry;
+            lat = null;
+            lng = null;
+            changed = true;
+          }
+        }
+      }
+
+      // Also check whether the nested JSON `data` blob still carries stale fake coordinates or mismatched city/country
+      let parsedData: Record<string, any> | null = null;
+      if (typeof row.data === "string" && row.data.trim().startsWith("{")) {
+        try {
+          parsedData = JSON.parse(row.data);
+        } catch {
+          parsedData = null;
+        }
+      }
+      if (parsedData) {
+        const dLat = parsedData.latitude ?? parsedData.lat ?? null;
+        const dLng = parsedData.longitude ?? parsedData.lng ?? null;
+        if (
+          changed ||
+          (dLat !== lat && !(dLat == null && lat == null)) ||
+          (dLng !== lng && !(dLng == null && lng == null)) ||
+          (patch && (parsedData.city !== city || parsedData.country !== country))
+        ) {
+          parsedData.city = city;
+          parsedData.country = country;
+          if (patch?.address !== undefined) parsedData.address = address;
+          if (lat != null && lng != null) {
+            parsedData.latitude = lat;
+            parsedData.longitude = lng;
+            parsedData.lat = lat;
+            parsedData.lng = lng;
+          } else {
+            delete parsedData.latitude;
+            delete parsedData.longitude;
+            delete parsedData.lat;
+            delete parsedData.lng;
+          }
+          if (patch?.entityType) parsedData.entityType = entityType;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        repairedPlaces++;
+        updateStmts.push({
+          sql: `UPDATE places
+                SET city = ?, country = ?, address = ?, latitude = ?, longitude = ?, entity_type = ?, data = COALESCE(?, data), updatedAt = CURRENT_TIMESTAMP
+                WHERE id = ?`,
+          args: [
+            city,
+            country,
+            address,
+            lat,
+            lng,
+            entityType,
+            parsedData ? JSON.stringify(parsedData) : null,
+            id,
+          ],
+        });
+      }
+    }
+
+    // Repair review-level copied location fields for known mismatched reviews
+    const reviewPatches: Array<{
+      id: string;
+      venueMode?: "physical" | "online";
+      placeCity: string;
+      placeCountry: string;
+      placeAddress?: string;
+      placeLatitude: number | null;
+      placeLongitude: number | null;
+    }> = [
+      {
+        id: "rev_w3_izci_52",
+        venueMode: "physical",
+        placeCity: "Ghent",
+        placeCountry: "Belgium",
+        placeAddress: "Ghent, Belgium",
+        placeLatitude: 51.0543,
+        placeLongitude: 3.7174,
+      },
+      {
+        id: "rev_pintoart_18",
+        venueMode: "physical",
+        placeCity: "Antipolo",
+        placeCountry: "Philippines",
+        placeAddress: "Antipolo, Philippines",
+        placeLatitude: 14.5829,
+        placeLongitude: 121.1636,
+      },
+      {
+        id: "rev_praktijk_26",
+        placeCity: "",
+        placeCountry: "Netherlands",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_uniqlo_42",
+        placeCity: "",
+        placeCountry: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795199910165-bclso",
+        placeCity: "",
+        placeCountry: "Netherlands",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_dominos_48",
+        placeCity: "",
+        placeCountry: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795199994360-b06g7",
+        placeCity: "",
+        placeCountry: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_apple_44",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795197170163-4we9o",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_mcdonalds_49",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_doordash_43",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_amazon_50",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_delta_51",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_wolt_delivery_11",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_batterymart_36",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_cetaphil_41",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795197414025-ezw4m",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795199562253-jfxyr",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795200162313-pmnpx",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_flipper_40",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_dunkin_47",
+        placeCity: "",
+        placeCountry: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_w3_seveneleven_53",
+        placeCity: "",
+        placeCountry: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_celler_35",
+        venueMode: "physical",
+        placeCity: "Girona",
+        placeCountry: "Spain",
+        placeAddress: "Carrer de Can Sunyer 48, Girona",
+        placeLatitude: 41.9933,
+        placeLongitude: 2.8077,
+      },
+      {
+        id: "rev_refalo_22",
+        venueMode: "physical",
+        placeCity: "Valletta",
+        placeCountry: "Malta",
+        placeAddress: "Valletta, Malta",
+        placeLatitude: 35.8989,
+        placeLongitude: 14.5146,
+      },
+      {
+        id: "rev_art_coffee_06",
+        venueMode: "physical",
+        placeCity: "London",
+        placeCountry: "United Kingdom",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+    ];
+
+    for (const rp of reviewPatches) {
+      const rs = await localClient.execute({
+        sql: "SELECT id, venue_mode, data FROM videoReviews WHERE id = ? LIMIT 1",
+        args: [rp.id],
+      });
+      const r: any = rs.rows?.[0];
+      if (!r) continue;
+      let d: Record<string, any> = {};
+      try {
+        d = typeof r.data === "string" ? JSON.parse(r.data) : (r.data || {});
+      } catch {
+        d = {};
+      }
+      const needsUpdate =
+        d.placeCity !== rp.placeCity ||
+        d.placeCountry !== rp.placeCountry ||
+        (rp.placeLatitude != null && d.placeLatitude !== rp.placeLatitude) ||
+        (rp.placeLongitude != null && d.placeLongitude !== rp.placeLongitude) ||
+        (rp.placeLatitude == null && (d.placeLatitude != null || d.placeLongitude != null)) ||
+        (rp.venueMode && r.venue_mode !== rp.venueMode);
+
+      if (needsUpdate) {
+        d.placeCity = rp.placeCity;
+        d.placeCountry = rp.placeCountry;
+        if (rp.placeAddress !== undefined) d.placeAddress = rp.placeAddress;
+        if (rp.placeLatitude != null && rp.placeLongitude != null) {
+          d.placeLatitude = rp.placeLatitude;
+          d.placeLongitude = rp.placeLongitude;
+        } else {
+          delete d.placeLatitude;
+          delete d.placeLongitude;
+        }
+        if (rp.venueMode) d.venueMode = rp.venueMode;
+        updateStmts.push({
+          sql: "UPDATE videoReviews SET venue_mode = COALESCE(?, venue_mode), data = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
+          args: [rp.venueMode ?? null, JSON.stringify(d), rp.id],
+        });
+      }
+    }
+
+    await flushBatch(updateStmts);
+
+    if (repairedPlaces > 0) {
+      console.log(`🐰 [BunnyDB] Audited & repaired ${repairedPlaces} business location record(s).`);
+    }
+  } catch (err: any) {
+    console.warn("⚠️ [BunnyDB] Location audit warning:", err?.message || err);
+  }
 }
 
 export async function waitForInitialRemoteSync(maxWaitMs = 15000): Promise<void> {
@@ -820,10 +1406,13 @@ export async function initBunnyDbSchema() {
     try {
       await executeDurableBunnyDb(`UPDATE users SET name = 'Elena Conti', firstName = 'Elena', lastName = 'Conti', home_city = COALESCE(NULLIF(home_city, ''), 'Milan'), home_country = COALESCE(NULLIF(home_country, ''), 'Italy'), data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE id = 'usr_sofia_rossi' OR LOWER(name) IN ('sofia rossi', 'elena rossi')`);
       await executeDurableBunnyDb(`UPDATE videoReviews SET authorName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), 'Elena Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti'), '"firstName":"Sofia"', '"firstName":"Elena"'), '"lastName":"Rossi"', '"lastName":"Conti"') WHERE userId = 'usr_sofia_rossi' OR LOWER(authorName) IN ('sofia rossi', 'elena rossi') OR data LIKE '%Sofia Rossi%' OR data LIKE '%Elena Rossi%'`);
+      await executeDurableBunnyDb(`UPDATE users SET data = REPLACE(data, 'Sofia Rossi', 'Elena Conti') WHERE data LIKE '%Sofia Rossi%'`);
       await executeDurableBunnyDb(`UPDATE comments SET userName = 'Elena Conti', data = REPLACE(REPLACE(REPLACE(data, 'Sofia Rossi', 'Elena Conti'), '@sofiarossi', '@elena-conti'), '@sofia-rossi', '@elena-conti') WHERE userId = 'usr_sofia_rossi' OR LOWER(userName) = 'sofia rossi'`);
       await executeDurableBunnyDb(`UPDATE videoReviews SET venue_mode = 'online', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"Beaverton, OR"', '"placeCity":"Online","venueMode":"online"'), '"placeAddress":"One Bowerman Dr"', '"placeAddress":""'), '"placeCountry":"United States"', '"placeCountry":""'), '"placeCountry":"USA"', '"placeCountry":""') WHERE id = 'rev_w3_nike_45'`);
       await executeDurableBunnyDb(`UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(data, '"placeCity":"Online"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4654,"placeLongitude":9.1943'), '"placeCountry":"United States"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"') WHERE id = 'rev_zara_apparel_01'`);
       await executeDurableBunnyDb(`UPDATE videoReviews SET venue_mode = 'physical', data = REPLACE(REPLACE(REPLACE(REPLACE(data, '"placeCity":"San Francisco"', '"placeCity":"Milan","venueMode":"physical","placeLatitude":45.4773,"placeLongitude":9.2082'), '"placeCountry":"Japan"', '"placeCountry":"Italy"'), '"placeCountry":"USA"', '"placeCountry":"Italy"'), '"placeAddress":"350 Mission St, San Francisco, CA 94105"', '"placeAddress":"Corso Buenos Aires, Milan, Italy"') WHERE id = 'rev_w3_sephora_46'`);
+      // Audit & repair izci.be, ccTLD/country mismatches, scraper-poisoned cities, and fake NYC/Phoenix default coordinates
+      await auditAndRepairBunnyDbLocations(client, activeRemoteClient);
     } catch (e) {}
     // Ensure anonymous users with blank email store NULL rather than '' so SQLite UNIQUE(email) allows multiple anonymous accounts
     try { await client.execute("UPDATE users SET email = NULL WHERE email = ''"); } catch (e) {}

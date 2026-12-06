@@ -349,14 +349,35 @@ async function fetchPlaceMetaMap(
 }
 
 /**
+ * Guard against legacy fake NYC Manhattan default coordinates (40.7128, -74.0060)
+ * that were stamped onto non-NYC venues without real coordinates.
+ */
+function isFakeDefaultCoordinate(
+  lat: number | null | undefined,
+  lng: number | null | undefined,
+  city?: string | null
+): boolean {
+  if (!hasValidCoordinates(lat, lng)) return true;
+  if (Math.abs(lat! - 40.7128) < 0.001 && Math.abs(lng! - -74.006) < 0.001) {
+    const c = String(city || "").toLowerCase();
+    if (!/new york|manhattan|brooklyn|queens|bronx|nyc/.test(c)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Resolves physical vs. online venue mode and true location for a review.
- * CRITICAL: Never inherits a global brand's corporate HQ (e.g., Beaverton, OR for Nike)
- * onto a customer's review, and never mislabels an explicit in-store visit as `online`.
+ * CRITICAL:
+ * - Never copies a reviewer's profile city/country onto a business.
+ * - Never inherits a global brand's corporate HQ (e.g., Beaverton, OR for Nike) onto a customer review.
+ * - Rejects fake default NYC coordinates (40.7128, -74.0060) on non-NYC venues.
+ * - Uses the business's verified venue record as the authoritative source for non-global-chain businesses.
  */
 function extractReviewCoordsAndMeta(
   row: any,
-  placeMap: Map<string, PlaceMetaRow>,
-  reviewerFallbackHome?: { city?: string | null; country?: string | null } | null
+  placeMap: Map<string, PlaceMetaRow>
 ): {
   entityType: EntityType;
   venueMode: VenueMode;
@@ -440,30 +461,52 @@ function extractReviewCoordsAndMeta(
     };
   }
 
-  // Physical review: NEVER inherit corporate HQ coordinates or HQ city (e.g. Beaverton, OR) from global brand rows!
+  // Physical review: NEVER inherit corporate HQ coordinates or HQ city from global brand rows,
+  // and NEVER copy a reviewer's profile city onto a business!
+  const placeHasVerifiedCoords = !isFakeDefaultCoordinate(
+    placeMeta?.latitude,
+    placeMeta?.longitude,
+    placeMeta?.city
+  );
+  const reviewHasVerifiedCoords = !isFakeDefaultCoordinate(
+    reviewLat,
+    reviewLng,
+    reviewCity
+  );
+
+  // For non-global-chain businesses (e.g. izci.be, lernerandrowe.com), prefer the business's verified venue record
   const lat = globalChain
-    ? hasValidCoordinates(reviewLat, reviewLng)
+    ? reviewHasVerifiedCoords
       ? reviewLat
       : null
-    : hasValidCoordinates(reviewLat, reviewLng)
+    : placeHasVerifiedCoords
+    ? placeMeta!.latitude
+    : reviewHasVerifiedCoords
     ? reviewLat
-    : placeMeta?.latitude ?? null;
+    : null;
 
   const lng = globalChain
-    ? hasValidCoordinates(reviewLat, reviewLng)
+    ? reviewHasVerifiedCoords
       ? reviewLng
       : null
-    : hasValidCoordinates(reviewLat, reviewLng)
+    : placeHasVerifiedCoords
+    ? placeMeta!.longitude
+    : reviewHasVerifiedCoords
     ? reviewLng
-    : placeMeta?.longitude ?? null;
+    : null;
+
+  const cleanPlaceCity =
+    placeMeta?.city && placeMeta.city.toLowerCase() !== "online" ? placeMeta.city : null;
+  const cleanReviewCity =
+    reviewCity && reviewCity.toLowerCase() !== "online" ? reviewCity : null;
 
   const city = globalChain
-    ? reviewCity || reviewerFallbackHome?.city || null
-    : reviewCity || placeMeta?.city || null;
+    ? cleanReviewCity
+    : cleanPlaceCity || cleanReviewCity || null;
 
   const country = globalChain
-    ? reviewCountry || reviewerFallbackHome?.country || null
-    : reviewCountry || placeMeta?.country || null;
+    ? reviewCountry || null
+    : placeMeta?.country || reviewCountry || null;
 
   return {
     entityType: "physical_place",
@@ -1793,17 +1836,19 @@ export async function getUserIntegrityTimeline(
     }
   }
 
-  const reviewerHome = { city: homeCity, country: homeCountry };
-
   const enriched: UserTimelineEntry[] = rows
     .map((r) => {
-      const meta = extractReviewCoordsAndMeta(r, placeMap, reviewerHome);
+      const meta = extractReviewCoordsAndMeta(r, placeMap);
       const ms = parseTimestampMs(r.createdAt, Number(r.created_at_ms) || null);
       const parsed = safeParseJson<any>(r.data);
+      const pm = placeMap.get(String(r.placeId || "").trim().toLowerCase());
+      const category =
+        String(pm?.category || parsed?.placeCategory || parsed?.category || "").trim() || null;
       return {
         reviewId: String(r.id),
         businessId: String(r.placeId || ""),
         businessName: meta.businessName,
+        category,
         entityType: meta.entityType,
         venueMode: meta.venueMode,
         city: meta.city,
@@ -1893,10 +1938,12 @@ export async function getUserIntegrityTimeline(
         isImpossibleTravel ||
         (distanceKm > 300 && elapsedMinutes < 120) ||
         (distanceKm > 1000 && elapsedMinutes < 360);
+      // Realistic commercial flights (~800-900 km/h cruise; e.g. ~8,700 km over 33h = ~263 km/h) must NOT trigger a rapid-gap alert
       const isRapidGap =
         isExcludedGap ||
         (distanceKm > 150 && elapsedMinutes < 60) ||
-        (distanceKm > 80 && impliedSpeedKmh > 250);
+        (distanceKm > 80 && distanceKm <= 1000 && impliedSpeedKmh > 250 && elapsedMinutes < 360) ||
+        (distanceKm > 1000 && impliedSpeedKmh > 650);
 
       newer.connectorToPrevious = {
         mode: "physical",
@@ -1915,22 +1962,9 @@ export async function getUserIntegrityTimeline(
           ? `Impossible Travel Flag: ${Math.round(distanceKm).toLocaleString()} km in ${formatDurationShort(elapsedMinutes)} (~${Math.round(impliedSpeedKmh).toLocaleString()} km/h implied speed)`
           : undefined,
       };
-    } else if (elapsedMinutes <= 48 * 60) {
-      // Physical venues without exact GPS coords -> show time gap only (never fabricate 0 km)
-      newer.connectorToPrevious = {
-        mode: "physical",
-        fromBusinessName: older.businessName,
-        toBusinessName: newer.businessName,
-        fromCity: older.city,
-        toCity: newer.city,
-        distanceKm: null,
-        distanceMiles: null,
-        elapsedMinutes: Math.round(elapsedMinutes),
-        impliedSpeedKmh: null,
-        isRapidGap: false,
-        isExcludedGap: false,
-        isImpossibleTravel: false,
-      };
+    } else {
+      // If either physical venue lacks verified coordinates, omit the distance pill entirely rather than guessing
+      newer.connectorToPrevious = null;
     }
   }
 
@@ -1944,7 +1978,8 @@ export async function getUserIntegrityTimeline(
     if (e.flags.length > 0) activeFlagCount += e.flags.length;
     if (e.integrityStatus === "excluded_from_score") excludedReviewCount++;
 
-    if (e.venueMode === "physical") {
+    const hasVerifiedCoords = hasValidCoordinates(e.latitude, e.longitude);
+    if (e.venueMode === "physical" && hasVerifiedCoords) {
       if (e.city) citySet.add(e.city.toLowerCase());
       if (e.country) countrySet.add(e.country.toLowerCase());
     }
@@ -1952,9 +1987,11 @@ export async function getUserIntegrityTimeline(
     const locLabel =
       e.venueMode === "online"
         ? "Online"
+        : !hasVerifiedCoords
+        ? "Location unverified"
         : e.city && e.country
         ? `${e.city}, ${e.country}`
-        : e.city || e.country || "In-Store";
+        : e.city || e.country || "Location unverified";
 
     if (locLabel) {
       const existing = locationCounter.get(locLabel);
@@ -1963,8 +2000,8 @@ export async function getUserIntegrityTimeline(
       } else {
         locationCounter.set(locLabel, {
           label: locLabel,
-          city: e.venueMode === "physical" ? e.city : null,
-          country: e.venueMode === "physical" ? e.country : null,
+          city: e.venueMode === "physical" && hasVerifiedCoords ? e.city : null,
+          country: e.venueMode === "physical" && hasVerifiedCoords ? e.country : null,
           count: 1,
         });
       }

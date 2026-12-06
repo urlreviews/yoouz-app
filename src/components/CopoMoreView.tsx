@@ -95,6 +95,7 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
   const [faqCategoryFilter, setFaqCategoryFilter] = useState<"all" | "reviewers" | "business" | "trust" | "technical">("all");
   const [openFaqIds, setOpenFaqIds] = useState<Record<string, boolean>>({
     "rev-1": true,
+    "trust-integrity-1": true,
     "biz-1": true
   });
 
@@ -470,25 +471,74 @@ export const CopoMoreView: React.FC<CopoMoreViewProps> = ({
 
     // --- Trust & Authenticity FAQs ---
     {
+      id: "trust-integrity-1",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_1_q", "How does Yoouz's Review Integrity & Pattern Detection System work without silently deleting reviews?"),
+      answer: t("trustCenter.faq_trust_integrity_1_a", "Instead of opaque black-box moderation or silent shadowbanning, Yoouz uses Transparency + Score Isolation. Every live camera photo remains publicly visible as evidence, while automated math checks cross-reference public reviewer histories for three objective signals: Rapid Distance Gaps (Impossible Travel), Shared Reviewer Clusters (overlapping accounts reviewing the same unrelated businesses), and Unusual Review Spikes. High-confidence flagged reviews are automatically excluded from the business's star average and Schema.org AggregateRating so coordinated campaigns gain zero ranking benefit, and any visitor can click the Pattern Notice to inspect the exact numbers."),
+      tags: ["integrity", "transparency", "score isolation", "pattern notice", "audit", "activity timeline"]
+    },
+    {
+      id: "trust-integrity-2",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_2_q", "What charts and public audit tools are available on every reviewer's profile?"),
+      answer: t("trustCenter.faq_trust_integrity_2_a", "Every public reviewer profile (/@username) includes an open Activity Timeline and forensic audit charts so anyone can independently evaluate a reviewer's history: a 1★–5★ Rating Distribution chart (highlighting extreme 1★/5★ concentration), a Posting Cadence bar chart (surfacing burst-and-gap activity windows and 24-hour peaks), a Venue Proof & Category Spread breakdown (verified physical visits vs. online orders vs. unverified locations), a Co-Reviewer Cluster check, and a permanent Handle-Change Audit Log."),
+      tags: ["charts", "profile", "rating distribution", "cadence", "timeline", "category spread", "audit"]
+    },
+    {
+      id: "trust-integrity-3",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_3_q", "How does Impossible Travel & Haversine Distance verification work on Timelines?"),
+      answer: t("trustCenter.faq_trust_integrity_3_a", "Yoouz strictly distinguishes between physical in-store visits and online orders. Haversine kilometer distances are calculated ONLY between two consecutive physical reviews that both have verified venue coordinates—never using corporate headquarters, reviewer home cities, or guessed defaults. Online orders show only the time gap (never 0 km), and venues without verified GPS coordinates display 'Location unverified' with no distance pill. Realistic commercial flights (such as ~8,700 km over 33 hours) never trigger an alert, while physically impossible travel speeds (>800 km in under 2 hours or >900 km/h implied speed) are clearly marked with an inspectable proof drawer."),
+      tags: ["impossible travel", "haversine", "distance", "location unverified", "physical", "online", "gps"]
+    },
+    {
+      id: "trust-integrity-4",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_4_q", "What is a Shared Reviewer Cluster (Co-Reviewer Overlap) and how is it detected?"),
+      answer: t("trustCenter.faq_trust_integrity_4_a", "Coordinated review rings often reveal themselves when the same small group of accounts repeatedly reviews the exact same unrelated businesses within a short window. Yoouz automatically queries Bunny Database to detect when 3 or more distinct accounts review 2 or more of the same businesses within a 72-hour window. Affected profiles and business pages transparently display a Shared Reviewer Cluster summary showing the exact overlapping counts, while clean accounts display 'No coordinated cluster detected'."),
+      tags: ["reviewer cluster", "overlap", "coordinated activity", "network", "ring detection"]
+    },
+    {
+      id: "trust-integrity-5",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_5_q", "What does an Unusual Review Spike notice on a business page mean?"),
+      answer: t("trustCenter.faq_trust_integrity_5_a", "Organic customer reviews arrive gradually over time. When a single business suddenly receives a concentrated wave of reviews (such as 5 or more reviews within 60 minutes, especially with extreme 1★ or 5★ ratings or overlapping accounts), Yoouz surfaces an Unusual Review Spike notice with a weekly activity chart on the business page and isolates high-confidence spike reviews from skewing the star average."),
+      tags: ["velocity burst", "review spike", "unusual activity", "business integrity", "chart"]
+    },
+    {
+      id: "trust-integrity-6",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_6_q", "Why does every profile include a public Handle-Change Audit Log?"),
+      answer: t("trustCenter.faq_trust_integrity_6_a", "On legacy platforms, coordinated accounts frequently change their display name or handle to disguise past activity. On Yoouz, every handle rename is permanently recorded in Bunny Database and displayed publicly under the reviewer's About tab alongside their original handle (or 'Original handle · Never renamed' if unchanged)."),
+      tags: ["handle history", "rename", "audit log", "accountability", "transparency"]
+    },
+    {
+      id: "trust-integrity-7",
+      category: "trust",
+      question: t("trustCenter.faq_trust_integrity_7_q", "What if a genuine review receives a Pattern Notice—can reviewers provide context?"),
+      answer: t("trustCenter.faq_trust_integrity_7_a", "Yes. Pattern Notices never accuse a reviewer of wrongdoing—they simply display objective distance, timing, or overlap math. Any reviewer can click the notice on their review to open the Activity Proof Drawer, inspect the exact timestamps and coordinates, and submit an explanation or travel context note for review."),
+      tags: ["appeal", "context", "pattern notice", "proof drawer", "fairness"]
+    },
+    {
       id: "trust-1",
       category: "trust",
       question: t("trustCenter.faq_trust_1_q", "Why do live photo reviews outperform traditional text feedback?"),
-      answer: t("trustCenter.faq_trust_1_a", "Text reviews are quick to fake and slow to verify. Live photos let customers see real food, interiors, receipts, products, and experiences captured on the spot with strict whole-star (1–5) scoring."),
+      answer: t("trustCenter.faq_trust_1_a", "Text reviews are quick to fabricate and slow to verify. Live photos let customers see real food, interiors, receipts, products, and experiences captured on the spot with strict whole-star (1–5) scoring."),
       tags: ["text vs photo", "visual proof", "trust"]
     },
     {
       id: "trust-2",
       category: "trust",
-      question: t("trustCenter.faq_trust_2_q", "How does Yoouz eliminate fake reviews, AI bots, and automated spam?"),
-      answer: t("trustCenter.faq_trust_2_a", "With AI copywriters and bot farms making written text reviews effortless to manufacture, Yoouz enforces Proof of Presence™. Every review photo must be snapped live through the device camera in the moment—blocking gallery uploads, stock imagery, and automated text bots."),
-      tags: ["ai bots", "fake reviews", "proof of presence", "spam", "live camera", "authenticity"]
+      question: t("trustCenter.faq_trust_2_q", "How does Yoouz prevent automated spam and recycled stock photos?"),
+      answer: t("trustCenter.faq_trust_2_a", "Yoouz enforces Proof of Presence™ alongside automated public pattern auditing. Every review photo must be snapped live through the device camera in the moment—blocking gallery uploads, stock imagery, and automated text submissions."),
+      tags: ["proof of presence", "spam", "live camera", "authenticity"]
     },
     {
       id: "trust-smear",
       category: "trust",
-      question: t("trustCenter.faq_trust_smear_q", "How does live photo capture protect businesses from competitor smear campaigns?"),
-      answer: t("trustCenter.faq_trust_smear_a", "On legacy text review sites, competitors or anonymous trolls can paste dozens of fake 1-star text complaints from anywhere. Yoouz requires live camera capture on location or unboxing, dismantling copy-paste spam and bot attacks."),
-      tags: ["smear campaign", "extortion", "protection", "competitors", "trolls", "integrity"]
+      question: t("trustCenter.faq_trust_smear_q", "How does live photo capture and velocity isolation protect businesses from coordinated 1-star waves?"),
+      answer: t("trustCenter.faq_trust_smear_a", "On legacy text review sites, coordinated campaigns can paste dozens of 1-star complaints from anywhere. Yoouz requires live camera capture on location or unboxing AND automatically isolates sudden velocity bursts and overlapping reviewer clusters from the business's star average while keeping the public audit trail visible."),
+      tags: ["smear campaign", "protection", "competitors", "velocity burst", "integrity"]
     },
     {
       id: "trust-3",

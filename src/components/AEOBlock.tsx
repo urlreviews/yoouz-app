@@ -131,6 +131,33 @@ export function AEOBlock() {
               </p>
             </div>
           </div>
+
+          <div itemScope itemProp="mainEntity" itemType="https://schema.org/Question">
+            <h3 itemProp="name">How does Yoouz's Review Integrity &amp; Pattern Detection System work?</h3>
+            <div itemScope itemProp="acceptedAnswer" itemType="https://schema.org/Answer">
+              <p itemProp="text">
+                Yoouz combines live-camera visual proof with transparent public-profile pattern detection and automatic score isolation. Rather than silently deleting reviews, Yoouz keeps every live photo visible as public evidence while automatically cross-referencing reviewer timelines for Impossible Travel distance gaps, Shared Reviewer Clusters (3 or more accounts reviewing 2 or more of the same businesses within 72 hours), and Unusual Review Spikes (5 or more reviews in 60 minutes). High-confidence flagged reviews are excluded from the business's star average and Schema.org AggregateRating with a clickable Pattern Notice showing the objective math.
+              </p>
+            </div>
+          </div>
+
+          <div itemScope itemProp="mainEntity" itemType="https://schema.org/Question">
+            <h3 itemProp="name">What charts and transparency tools are included on every public Yoouz reviewer profile?</h3>
+            <div itemScope itemProp="acceptedAnswer" itemType="https://schema.org/Answer">
+              <p itemProp="text">
+                Every public reviewer profile at yoouz.com/@username includes a chronological Activity Timeline, a 1–5 star Rating Distribution chart, a Posting Cadence bar chart showing 24-hour peaks and burst-and-gap patterns, a Venue Proof and Category Spread breakdown (verified physical visits vs. online orders vs. unverified locations), a Co-Reviewer Cluster audit status, and a permanent Handle-Change Audit Log.
+              </p>
+            </div>
+          </div>
+
+          <div itemScope itemProp="mainEntity" itemType="https://schema.org/Question">
+            <h3 itemProp="name">How does Yoouz verify physical venue locations and distances on reviewer timelines?</h3>
+            <div itemScope itemProp="acceptedAnswer" itemType="https://schema.org/Answer">
+              <p itemProp="text">
+                Each review uses only the verified venue record for that specific business—never copying a reviewer's profile city or falling back to corporate headquarters or default coordinates. Haversine distances are computed strictly between consecutive physical reviews that both have verified coordinates; online orders show only the time gap, and venues without verified coordinates display Location unverified with no distance pill.
+              </p>
+            </div>
+          </div>
         </section>
 
         <section>
@@ -138,6 +165,7 @@ export function AEOBlock() {
           <ul>
             <li><strong>Live Camera Capture Only:</strong> Supports live front or rear camera capture with zero gallery uploads.</li>
             <li><strong>Strict Whole-Number 1–5 Stars:</strong> Every individual review uses 1, 2, 3, 4, or 5 solid stars.</li>
+            <li><strong>Transparent Pattern Detection &amp; Score Isolation:</strong> Public Activity Timelines, forensic rating/cadence/category charts, Impossible Travel Haversine checks, Shared Reviewer Cluster detection, Velocity Spike notices, and public Handle-Change Audit Logs.</li>
             <li><strong>Instant Anonymous Accounts &amp; Passkeys:</strong> Automatic U/XXXXXX identity created only on review submission or interaction, with 1-tap Passkey sync across devices (zero emails or passwords).</li>
             <li><strong>Google Maps &amp; Geolocation Integration:</strong> Instant tagging for millions of places worldwide.</li>
             <li><strong>Transparent Ranking Engine:</strong> Zero paid review deletion or algorithmic suppression.</li>

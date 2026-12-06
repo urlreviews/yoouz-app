@@ -17229,35 +17229,25 @@ app.post('/api/agencies/request-upgrade', express.json(), async (req, res) => {
                 needsUpdate = true;
               }
 
-              if (lat === 0 && lng === 0) {
-                coordinatesRepaired++;
-                const cName = String(row.city || parsed.city || "").toLowerCase().trim();
-                if (cName.includes("miami") || pid.includes("yoouz")) {
-                  lat = 25.7907; lng = -80.1408;
-                } else if (cName.includes("vegas")) {
-                  lat = 36.1699; lng = -115.1398;
-                } else if (cName.includes("boston")) {
-                  lat = 42.3601; lng = -71.0589;
-                } else if (cName.includes("phoenix")) {
-                  lat = 33.4484; lng = -112.0740;
-                } else if (cName.includes("london")) {
-                  lat = 51.5074; lng = -0.1278;
-                } else if (cName.includes("paris")) {
-                  lat = 48.8566; lng = 2.3522;
-                } else if (cName.includes("dubai")) {
-                  lat = 25.2048; lng = 55.2708;
-                } else {
-                  lat = 40.7128; lng = -74.0060;
+              // Never fabricate default NYC/city-centroid coordinates when a venue has no verified lat/lng
+              if (Math.abs(lat - 40.7128) < 0.001 && Math.abs(lng - (-74.006)) < 0.001) {
+                const cName = String(row.city || parsed.city || "").toLowerCase();
+                if (!/new york|manhattan|brooklyn|queens|bronx|nyc/.test(cName)) {
+                  lat = 0;
+                  lng = 0;
+                  delete parsed.lat;
+                  delete parsed.lng;
+                  delete parsed.latitude;
+                  delete parsed.longitude;
+                  coordinatesRepaired++;
+                  needsUpdate = true;
                 }
-                parsed.lat = lat;
-                parsed.lng = lng;
-                needsUpdate = true;
               }
 
               if (needsUpdate) {
                 await bunnyDb.execute({
                   sql: "UPDATE places SET address = ?, latitude = ?, longitude = ?, data = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
-                  args: [addr, lat, lng, JSON.stringify(parsed), row.id]
+                  args: [addr, lat || null, lng || null, JSON.stringify(parsed), row.id]
                 }).catch(() => {});
               }
             }
@@ -18179,35 +18169,25 @@ app.post('/api/agencies/request-upgrade', express.json(), async (req, res) => {
             updated = true;
           }
 
-          if (lat === 0 && lng === 0) {
-            coordinatesCount++;
-            const cName = String(row.city || parsed.city || "").toLowerCase().trim();
-            if (cName.includes("miami") || pid.includes("yoouz")) {
-              lat = 25.7907; lng = -80.1408;
-            } else if (cName.includes("vegas")) {
-              lat = 36.1699; lng = -115.1398;
-            } else if (cName.includes("boston")) {
-              lat = 42.3601; lng = -71.0589;
-            } else if (cName.includes("phoenix")) {
-              lat = 33.4484; lng = -112.0740;
-            } else if (cName.includes("london")) {
-              lat = 51.5074; lng = -0.1278;
-            } else if (cName.includes("paris")) {
-              lat = 48.8566; lng = 2.3522;
-            } else if (cName.includes("dubai")) {
-              lat = 25.2048; lng = 55.2708;
-            } else {
-              lat = 40.7128; lng = -74.0060;
+          // Never fabricate default NYC/city-centroid coordinates when a venue has no verified coordinates
+          if (Math.abs(lat - 40.7128) < 0.001 && Math.abs(lng - (-74.006)) < 0.001) {
+            const cName = String(row.city || parsed.city || "").toLowerCase();
+            if (!/new york|manhattan|brooklyn|queens|bronx|nyc/.test(cName)) {
+              lat = 0;
+              lng = 0;
+              delete parsed.lat;
+              delete parsed.lng;
+              delete parsed.latitude;
+              delete parsed.longitude;
+              coordinatesCount++;
+              updated = true;
             }
-            parsed.lat = lat;
-            parsed.lng = lng;
-            updated = true;
           }
 
           if (updated) {
             await bunnyDb.execute({
               sql: "UPDATE places SET address = ?, latitude = ?, longitude = ?, data = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
-              args: [addr, lat, lng, JSON.stringify(parsed), row.id]
+              args: [addr, lat || null, lng || null, JSON.stringify(parsed), row.id]
             }).catch(() => {});
           }
         }
@@ -20279,6 +20259,8 @@ ${imageEntries.join('\n')}
     "nevadalegalservices.org": { name: "Nevada Legal Services", address: "701 E Bridger Ave #400", city: "Las Vegas, NV", country: "United States", phone: "+1 (702) 386-0404", category: "Legal Services", lat: 36.1685, lng: -115.1408 },
     "www.nevadalegalservices.org": { name: "Nevada Legal Services", address: "701 E Bridger Ave #400", city: "Las Vegas, NV", country: "United States", phone: "+1 (702) 386-0404", category: "Legal Services", lat: 36.1685, lng: -115.1408 },
     "lernerandrowe.com": { name: "Lerner and Rowe Injury Attorneys", address: "2701 E Camelback Rd #140", city: "Phoenix, AZ", country: "United States", phone: "+1 (602) 977-1900", category: "Legal Services", lat: 33.5092, lng: -112.0238 },
+    "izci.be": { name: "Bosch Car Service Izci", address: "Ghent, Belgium", city: "Ghent", country: "Belgium", category: "Auto Repair & Garage", lat: 51.0543, lng: 3.7174 },
+    "pintoartmuseum.ph": { name: "Pinto Art Museum", address: "1 Sierra Madre St, Grand Heights Subdivision", city: "Antipolo", country: "Philippines", category: "Arts & Culture", lat: 14.5829, lng: 121.1636 },
     "bensonbingham.com": { name: "Benson & Bingham", address: "626 S 10th St", city: "Las Vegas, NV", country: "United States", phone: "+1 (702) 382-9797", category: "Legal Services", lat: 36.1624, lng: -115.1378 },
     "vanlawfirm.com": { name: "Van Law Firm Injury Attorneys", address: "1290 S Jones Blvd", city: "Las Vegas, NV", country: "United States", phone: "+1 (702) 529-1011", category: "Legal Services", lat: 36.1558, lng: -115.2246 },
     "mcveaghfleming.co.nz": { name: "McVeagh Fleming Lawyers", address: "Level 14/188 Quay St, Auckland CBD", city: "Auckland", country: "New Zealand", phone: "+64 9 377 9966", category: "Legal Services", lat: -36.8436, lng: 174.7663 },
@@ -21702,37 +21684,26 @@ ${imageEntries.join('\n')}
             updated = true;
           }
 
-          // Lat/Lng validation: ensure no 0,0 Null Island coordinates
+          // Lat/Lng validation: NEVER invent fake Manhattan or city-centroid coordinates when unverified; clear polluted NYC defaults on non-NYC venues
           let lat = Number(p.latitude || parsed.lat || 0);
           let lng = Number(p.longitude || parsed.lng || 0);
-          if (lat === 0 && lng === 0) {
+          if (Math.abs(lat - 40.7128) < 0.001 && Math.abs(lng - (-74.006)) < 0.001) {
             const cityName = String(p.city || parsed.city || "").toLowerCase().trim();
-            if (cityName.includes("miami")) {
-              lat = 25.7907; lng = -80.1408;
-            } else if (cityName.includes("las vegas") || cityName.includes("vegas")) {
-              lat = 36.1699; lng = -115.1398;
-            } else if (cityName.includes("boston")) {
-              lat = 42.3601; lng = -71.0589;
-            } else if (cityName.includes("phoenix")) {
-              lat = 33.4484; lng = -112.0740;
-            } else if (cityName.includes("london")) {
-              lat = 51.5074; lng = -0.1278;
-            } else if (cityName.includes("paris")) {
-              lat = 48.8566; lng = 2.3522;
-            } else if (cityName.includes("dubai")) {
-              lat = 25.2048; lng = 55.2708;
-            } else {
-              lat = 40.7128; lng = -74.0060; // Manhattan default
+            if (!/new york|manhattan|brooklyn|queens|bronx|nyc/.test(cityName)) {
+              lat = 0;
+              lng = 0;
+              delete parsed.lat;
+              delete parsed.lng;
+              delete parsed.latitude;
+              delete parsed.longitude;
+              updated = true;
             }
-            parsed.lat = lat;
-            parsed.lng = lng;
-            updated = true;
           }
 
           if (updated) {
             await bunnyDb.execute({
               sql: `UPDATE places SET address = ?, latitude = ?, longitude = ?, data = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?`,
-              args: [curAddr, lat, lng, JSON.stringify(parsed), p.id]
+              args: [curAddr, lat || null, lng || null, JSON.stringify(parsed), p.id]
             }).catch(() => {});
           }
         }
@@ -26628,12 +26599,66 @@ app.post("/api/videos/save-review", async (req, res) => {
             ? cleanReviewForDb.createdAtMs
             : (Date.parse(reviewCreatedIso) || Date.now());
 
-          const reviewVenueMode: "physical" | "online" =
-            cleanReviewForDb.venueMode === "online" || cleanReviewForDb.venue_mode === "online"
-              ? "online"
-              : "physical";
+          // Authoritative venue resolution for NEW reviews: never fabricate coordinates or copy reviewer cities
+          let dbPlaceRow: any = null;
+          if (reviewPlaceId) {
+            try {
+              const pLookup = await bunnyDb.execute({
+                sql: "SELECT city, country, latitude, longitude, entity_type FROM places WHERE LOWER(id) = LOWER(?) LIMIT 1",
+                args: [reviewPlaceId]
+              });
+              dbPlaceRow = pLookup.rows?.[0] || null;
+            } catch {}
+          }
+
+          const dbEntityType = String(dbPlaceRow?.entity_type || cleanReviewForDb.entityType || cleanReviewForDb.entity_type || "").toLowerCase();
+          const isExplicitOnline =
+            cleanReviewForDb.venueMode === "online" ||
+            cleanReviewForDb.venue_mode === "online" ||
+            dbEntityType === "online_service" ||
+            dbEntityType === "website" ||
+            String(dbPlaceRow?.city || "").toLowerCase() === "online";
+
+          const reviewVenueMode: "physical" | "online" = isExplicitOnline ? "online" : "physical";
           cleanReviewForDb.venueMode = reviewVenueMode;
           cleanReviewForDb.venue_mode = reviewVenueMode;
+
+          if (reviewVenueMode === "online") {
+            delete cleanReviewForDb.placeLatitude;
+            delete cleanReviewForDb.placeLongitude;
+            delete cleanReviewForDb.lat;
+            delete cleanReviewForDb.lng;
+          } else {
+            // Use verified place coordinates when available; reject fake NYC (40.7128, -74.006), Phoenix centroid (33.4484, -112.074), or (0,0)
+            const rawLat = Number(cleanReviewForDb.placeLatitude ?? cleanReviewForDb.lat);
+            const rawLng = Number(cleanReviewForDb.placeLongitude ?? cleanReviewForDb.lng);
+            const dbLat = dbPlaceRow?.latitude != null ? Number(dbPlaceRow.latitude) : NaN;
+            const dbLng = dbPlaceRow?.longitude != null ? Number(dbPlaceRow.longitude) : NaN;
+            const effCity = String(dbPlaceRow?.city || cleanReviewForDb.placeCity || "");
+            const isFakeCoord = (la: number, lo: number) =>
+              !Number.isFinite(la) ||
+              !Number.isFinite(lo) ||
+              (la === 0 && lo === 0) ||
+              (Math.abs(la - 40.7128) < 0.001 && Math.abs(lo - (-74.006)) < 0.001 && !/\b(new york|nyc|manhattan|brooklyn|queens|bronx)\b/i.test(effCity)) ||
+              (Math.abs(la - 33.4484) < 0.001 && Math.abs(lo - (-112.074)) < 0.001 && String(reviewPlaceId).toLowerCase() !== "lernerandrowe.com" && !/\b(phoenix|scottsdale|tempe|arizona|az)\b/i.test(effCity));
+
+            if (dbEntityType !== "global_brand" && !isFakeCoord(dbLat, dbLng)) {
+              cleanReviewForDb.placeLatitude = dbLat;
+              cleanReviewForDb.placeLongitude = dbLng;
+              if (dbPlaceRow?.city) cleanReviewForDb.placeCity = String(dbPlaceRow.city);
+              if (dbPlaceRow?.country) cleanReviewForDb.placeCountry = String(dbPlaceRow.country);
+            } else if (!isFakeCoord(rawLat, rawLng)) {
+              cleanReviewForDb.placeLatitude = rawLat;
+              cleanReviewForDb.placeLongitude = rawLng;
+            } else {
+              delete cleanReviewForDb.placeLatitude;
+              delete cleanReviewForDb.placeLongitude;
+              delete cleanReviewForDb.lat;
+              delete cleanReviewForDb.lng;
+            }
+          }
+
+          const finalJsonStr = JSON.stringify(cleanReviewForDb);
 
           await executeDurableBunnyDb({
             sql: `INSERT INTO videoReviews (id, placeId, placeName, authorName, authorAvatar, userId, rating, videoUrl, thumbnailUrl, duration, likesCount, bookmarksCount, sharesCount, commentsCount, viewsCount, integrity_status, integrity_risk_score, venue_mode, created_at_ms, data, createdAt, updatedAt)
@@ -26677,7 +26702,7 @@ app.post("/api/videos/save-review", async (req, res) => {
               Number(cleanReviewForDb.integrityRiskScore || cleanReviewForDb.integrity_risk_score || 0),
               reviewVenueMode,
               reviewCreatedMsVal,
-              jsonStr,
+              finalJsonStr,
               reviewCreatedIso
             ]
           });
@@ -26860,8 +26885,8 @@ app.post("/api/videos/save-review", async (req, res) => {
                 brandDomain: review.placeWebsite || (review.place && review.place.brandDomain) || existingDoc.brandDomain || '',
                 rating: reviewRating || existingDoc.rating || 5,
                 totalReviews: Math.max(existingDoc.totalReviews || 1, (existingDoc.totalReviews || 0) + 1),
-                city: review.placeCity || review.place?.city || existingDoc.city || 'Online',
-                country: review.placeCountry || review.place?.country || existingDoc.country || '',
+                city: existingDoc.city || review.place?.city || review.placeCity || '',
+                country: existingDoc.country || review.place?.country || review.placeCountry || '',
                 address: cleanReviewAddr || existingDoc.address || '',
                 phone: review.placePhone || review.place?.phone || existingDoc.phone || '',
                 email: review.placeEmail || review.place?.email || existingDoc.email || '',
@@ -34085,55 +34110,72 @@ Timestamp: ${new Date(timestamp).toUTCString()}
         city = targetCityHint;
       }
 
+      const domainCcTld = extractCcTld(cleanDomain);
+      const ccTldToCountry: Record<string, string> = {
+        il: "Israel", be: "Belgium", nl: "Netherlands", fr: "France", uk: "United Kingdom",
+        de: "Germany", es: "Spain", it: "Italy", ae: "United Arab Emirates", au: "Australia",
+        nz: "New Zealand", mt: "Malta", ph: "Philippines", mx: "Mexico", dk: "Denmark",
+        ch: "Switzerland", se: "Sweden", no: "Norway", at: "Austria", ie: "Ireland",
+        pt: "Portugal", pl: "Poland", jp: "Japan", ca: "Canada", us: "United States"
+      };
+      const expectedCountryFromTld = domainCcTld ? (ccTldToCountry[domainCcTld] || "") : "";
+      if (expectedCountryFromTld && country && country.toLowerCase() !== expectedCountryFromTld.toLowerCase()) {
+        // Domain ccTLD overrides conflicting footer/language mentions
+        country = expectedCountryFromTld;
+        city = "";
+      }
+
       if (!city) {
-        if (/Tel Aviv|תל אביב/i.test(combinedText) || cleanDomain.includes("telaviv") || cleanDomain.includes("raytlv")) city = "Tel Aviv";
-        else if (/Jerusalem|ירושלים/i.test(combinedText)) city = "Jerusalem";
-        else if (/Haifa|חיפה/i.test(combinedText)) city = "Haifa";
-        else if (/Eilat|אילת/i.test(combinedText)) city = "Eilat";
-        else if (/Ramat Gan|רמת גן/i.test(combinedText)) city = "Ramat Gan";
-        else if (/Herzliya|הרצליה/i.test(combinedText)) city = "Herzliya";
-        else if (/Petah Tikva|פתח תקווה/i.test(combinedText)) city = "Petah Tikva";
-        else if (/Rishon LeZion|ראשון לציון/i.test(combinedText)) city = "Rishon LeZion";
-        else if (/Brussels|Bruxelles/i.test(combinedText) || cleanDomain.includes("brussels")) city = "Brussels";
-        else if (/Berchem/i.test(combinedText)) city = "Berchem";
-        else if (/Leuven/i.test(combinedText)) city = "Leuven";
-        else if (/Antwerp|Antwerpen/i.test(combinedText) || cleanDomain.includes("antwerp")) city = "Antwerp";
-        else if (/Wilrijk/i.test(combinedText)) city = "Wilrijk";
-        else if (/Gent|Ghent/i.test(combinedText)) city = "Gent";
-        else if (/Namur/i.test(combinedText)) city = "Namur";
-        else if (/Liège|Liege/i.test(combinedText)) city = "Liège";
-        else if (/Paris/i.test(combinedText)) city = "Paris";
-        else if (/\bLondon\b/i.test(combinedText)) city = "London";
-        else if (/New York/i.test(combinedText)) city = "New York";
-        else if (/Las Vegas/i.test(combinedText)) city = "Las Vegas";
-        else if (/Phoenix/i.test(combinedText)) city = "Phoenix";
-        else if (/Dubai/i.test(combinedText)) city = "Dubai";
-        else if (/Abu Dhabi/i.test(combinedText)) city = "Abu Dhabi";
-        else if (/Auckland/i.test(combinedText)) city = "Auckland";
-        else if (/Madrid/i.test(combinedText)) city = "Madrid";
-        else if (/Amsterdam/i.test(combinedText)) city = "Amsterdam";
-        else if (/Berlin/i.test(combinedText)) city = "Berlin";
-        else if (/Munich|München/i.test(combinedText)) city = "Munich";
-        else if (/Rome|Roma/i.test(combinedText) && (!extractCcTld(cleanDomain) || extractCcTld(cleanDomain) === "it")) city = "Rome";
-        else if (/Milan|Milano/i.test(combinedText) && (!extractCcTld(cleanDomain) || extractCcTld(cleanDomain) === "it")) city = "Milan";
-        else if (/Sydney/i.test(combinedText) && (!extractCcTld(cleanDomain) || extractCcTld(cleanDomain) === "au")) city = "Sydney";
-        else if (/Melbourne/i.test(combinedText) && (!extractCcTld(cleanDomain) || extractCcTld(cleanDomain) === "au")) city = "Melbourne";
+        const allowCc = (cc: string) => !domainCcTld || domainCcTld === cc;
+        if (allowCc("il") && (/\bTel Aviv\b|תל אביב/i.test(combinedText) || cleanDomain.includes("telaviv") || cleanDomain.includes("raytlv"))) city = "Tel Aviv";
+        else if (allowCc("il") && /\bJerusalem\b|ירושלים/i.test(combinedText)) city = "Jerusalem";
+        else if (allowCc("il") && /\bHaifa\b|חיפה/i.test(combinedText)) city = "Haifa";
+        else if (allowCc("il") && /\bEilat\b|אילת/i.test(combinedText)) city = "Eilat";
+        else if (allowCc("il") && /\bRamat Gan\b|רמת גן/i.test(combinedText)) city = "Ramat Gan";
+        else if (allowCc("il") && /\bHerzliya\b|הרצליה/i.test(combinedText)) city = "Herzliya";
+        else if (allowCc("il") && /\bPetah Tikva\b|פתח תקווה/i.test(combinedText)) city = "Petah Tikva";
+        else if (allowCc("il") && /\bRishon LeZion\b|ראשון לציון/i.test(combinedText)) city = "Rishon LeZion";
+        else if (allowCc("be") && (/\bBrussels\b|\bBruxelles\b/i.test(combinedText) || cleanDomain.includes("brussels"))) city = "Brussels";
+        else if (allowCc("be") && /\bBerchem\b/i.test(combinedText)) city = "Berchem";
+        else if (allowCc("be") && /\bLeuven\b/i.test(combinedText)) city = "Leuven";
+        else if (allowCc("be") && (/\bAntwerp\b|\bAntwerpen\b/i.test(combinedText) || cleanDomain.includes("antwerp"))) city = "Antwerp";
+        else if (allowCc("be") && /\bWilrijk\b/i.test(combinedText)) city = "Wilrijk";
+        else if (allowCc("be") && /\b(?:Gent|Ghent)\b/i.test(combinedText)) city = "Ghent";
+        else if (allowCc("be") && /\bNamur\b/i.test(combinedText)) city = "Namur";
+        else if (allowCc("be") && /\b(?:Liège|Liege)\b/i.test(combinedText)) city = "Liège";
+        else if (allowCc("fr") && /\bParis\b/i.test(combinedText)) city = "Paris";
+        else if (allowCc("uk") && /\bLondon\b/i.test(combinedText)) city = "London";
+        else if (allowCc("us") && /\bNew York\b/i.test(combinedText)) city = "New York";
+        else if (allowCc("us") && /\bLas Vegas\b/i.test(combinedText)) city = "Las Vegas";
+        else if (allowCc("us") && /\bPhoenix\b/i.test(combinedText)) city = "Phoenix";
+        else if (allowCc("ae") && /\bDubai\b/i.test(combinedText)) city = "Dubai";
+        else if (allowCc("ae") && /\bAbu Dhabi\b/i.test(combinedText)) city = "Abu Dhabi";
+        else if (allowCc("nz") && /\bAuckland\b/i.test(combinedText)) city = "Auckland";
+        else if (allowCc("es") && /\bMadrid\b/i.test(combinedText)) city = "Madrid";
+        else if (allowCc("nl") && /\bAmsterdam\b/i.test(combinedText)) city = "Amsterdam";
+        else if (allowCc("de") && /\bBerlin\b/i.test(combinedText)) city = "Berlin";
+        else if (allowCc("de") && /\b(?:Munich|München)\b/i.test(combinedText)) city = "Munich";
+        else if (allowCc("it") && /\b(?:Rome|Roma)\b/i.test(combinedText)) city = "Rome";
+        else if (allowCc("it") && /\b(?:Milan|Milano)\b/i.test(combinedText)) city = "Milan";
+        else if (allowCc("au") && /\bSydney\b/i.test(combinedText)) city = "Sydney";
+        else if (allowCc("au") && /\bMelbourne\b/i.test(combinedText)) city = "Melbourne";
       }
 
       if (!country) {
-        if (cleanDomain.endsWith(".co.il") || cleanDomain.endsWith(".il") || /\bIsrael\b|\bישראל\b/i.test(combinedText) || city === "Tel Aviv" || city === "Jerusalem" || city === "Haifa" || city === "Eilat" || city === "Ramat Gan" || city === "Herzliya") country = "Israel";
-        else if (cleanDomain.endsWith(".be") || /\bBelgium\b|\bBelgië\b|\bBelgique\b/i.test(combinedText) || city === "Brussels" || city === "Antwerp" || city === "Wilrijk" || city === "Berchem" || city === "Leuven" || city === "Gent" || city === "Namur" || city === "Liège") country = "Belgium";
-        else if (cleanDomain.endsWith(".nl") || /\bNetherlands\b|\bNederland\b/i.test(combinedText) || city === "Amsterdam") country = "Netherlands";
-        else if (cleanDomain.endsWith(".fr") || /\bFrance\b/i.test(combinedText) || city === "Paris") country = "France";
-        else if (cleanDomain.endsWith(".uk") || cleanDomain.endsWith(".co.uk") || /\bUnited Kingdom\b|\bGreat Britain\b|\bEngland\b/i.test(combinedText) || city === "London") country = "United Kingdom";
-        else if (cleanDomain.endsWith(".de") || /\bGermany\b|\bDeutschland\b/i.test(combinedText) || city === "Berlin" || city === "Munich") country = "Germany";
-        else if (cleanDomain.endsWith(".es") || /\bSpain\b|\bEspaña\b/i.test(combinedText) || city === "Madrid") country = "Spain";
-        else if (cleanDomain.endsWith(".it") || /\bItaly\b|\bItalia\b/i.test(combinedText) || city === "Rome" || city === "Milan") country = "Italy";
-        else if (cleanDomain.endsWith(".ae") || /\bUnited Arab Emirates\b|\bUAE\b/i.test(combinedText) || city === "Dubai" || city === "Abu Dhabi") country = "United Arab Emirates";
-        else if (cleanDomain.endsWith(".au") || cleanDomain.endsWith(".com.au") || /\bAustralia\b/i.test(combinedText) || city === "Sydney" || city === "Melbourne") country = "Australia";
-        else if (cleanDomain.endsWith(".nz") || cleanDomain.endsWith(".co.nz") || /\bNew Zealand\b/i.test(combinedText) || city === "Auckland") country = "New Zealand";
-        else if (cleanDomain.endsWith(".mt") || cleanDomain.endsWith(".com.mt") || /\bMalta\b/i.test(combinedText) || city === "Birkirkara" || city === "Valletta") country = "Malta";
-        else if (cleanDomain.endsWith(".us") || cleanDomain.endsWith(".ca") || /\bUnited States\b|\bUSA\b/i.test(combinedText) || /,\s*(?:NV|AZ|CA|NY|FL|TX|MA|IL)\b/.test(combinedText)) country = "United States";
+        if (expectedCountryFromTld) country = expectedCountryFromTld;
+        else if (/\bIsrael\b|\bישראל\b/i.test(combinedText) || city === "Tel Aviv" || city === "Jerusalem" || city === "Haifa" || city === "Eilat" || city === "Ramat Gan" || city === "Herzliya") country = "Israel";
+        else if (/\bBelgium\b|\bBelgië\b|\bBelgique\b/i.test(combinedText) || city === "Brussels" || city === "Antwerp" || city === "Wilrijk" || city === "Berchem" || city === "Leuven" || city === "Ghent" || city === "Gent" || city === "Namur" || city === "Liège") country = "Belgium";
+        else if (/\bNetherlands\b|\bNederland\b/i.test(combinedText) || city === "Amsterdam") country = "Netherlands";
+        else if (/\bFrance\b/i.test(combinedText) || city === "Paris") country = "France";
+        else if (/\bUnited Kingdom\b|\bGreat Britain\b|\bEngland\b/i.test(combinedText) || city === "London") country = "United Kingdom";
+        else if (/\bGermany\b|\bDeutschland\b/i.test(combinedText) || city === "Berlin" || city === "Munich") country = "Germany";
+        else if (/\bSpain\b|\bEspaña\b/i.test(combinedText) || city === "Madrid") country = "Spain";
+        else if (/\bItaly\b|\bItalia\b/i.test(combinedText) || city === "Rome" || city === "Milan") country = "Italy";
+        else if (/\bUnited Arab Emirates\b|\bUAE\b/i.test(combinedText) || city === "Dubai" || city === "Abu Dhabi") country = "United Arab Emirates";
+        else if (/\bAustralia\b/i.test(combinedText) || city === "Sydney" || city === "Melbourne") country = "Australia";
+        else if (/\bNew Zealand\b/i.test(combinedText) || city === "Auckland") country = "New Zealand";
+        else if (/\bMalta\b/i.test(combinedText) || city === "Birkirkara" || city === "Valletta") country = "Malta";
+        else if (/\bUnited States\b|\bUSA\b/i.test(combinedText) || /,\s*(?:NV|AZ|CA|NY|FL|TX|MA|IL)\b/.test(combinedText)) country = "United States";
       }
 
       // 12. Industry Category classification (Universal Schema.org + Metadata + Domain Classifier)

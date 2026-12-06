@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { UserIntegrityTimelineResponse, UserTimelineEntry } from "../../types/integrity";
 import { IntegrityBadgePill } from "./IntegrityBadgePill";
+import { ReviewerAuditCharts } from "./ReviewerAuditCharts";
 
 interface UserActivityTimelineProps {
   timeline: UserIntegrityTimelineResponse | null;
@@ -59,12 +60,20 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
     if (!timeline?.entries) return [];
     if (selectedLocation === "all") return timeline.entries;
     return timeline.entries.filter((entry) => {
+      const hasVerifiedCoords =
+        typeof entry.latitude === "number" &&
+        typeof entry.longitude === "number" &&
+        Number.isFinite(entry.latitude) &&
+        Number.isFinite(entry.longitude) &&
+        !(entry.latitude === 0 && entry.longitude === 0);
       const locLabel =
         entry.venueMode === "online"
           ? "Online"
+          : !hasVerifiedCoords
+          ? "Location unverified"
           : entry.city && entry.country
           ? `${entry.city}, ${entry.country}`
-          : entry.city || entry.country || "Physical Venue";
+          : entry.city || entry.country || "Location unverified";
       return locLabel === selectedLocation;
     });
   }, [timeline, selectedLocation]);
@@ -109,6 +118,9 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
           <span className="text-[10px] text-zinc-500">Public audit</span>
         </div>
       )}
+
+      {/* Forensic Profile Charts: Rating Distribution, Posting Cadence & Venue/Category Spread */}
+      <ReviewerAuditCharts timeline={timeline} />
 
       {/* Interactive Top Cities / Countries Breakdown Bar */}
       {timeline.topLocations.length > 0 && (
@@ -156,15 +168,30 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
           const ts = formatExactTime(entry.createdAt);
           const stars = Math.min(5, Math.max(1, Math.round(entry.rating || 5)));
           const isOnline = entry.venueMode === "online";
+          const hasVerifiedCoords =
+            typeof entry.latitude === "number" &&
+            typeof entry.longitude === "number" &&
+            Number.isFinite(entry.latitude) &&
+            Number.isFinite(entry.longitude) &&
+            !(entry.latitude === 0 && entry.longitude === 0);
           const locText = isOnline
             ? "Online order"
+            : !hasVerifiedCoords
+            ? "Location unverified"
             : entry.city || entry.country
             ? [entry.city, entry.country].filter(Boolean).join(", ")
-            : "In-store visit";
+            : "Location unverified";
 
           const conn = entry.connectorToPrevious;
           const isImpossible = Boolean(conn?.isImpossibleTravel);
           const isRapid = Boolean(conn?.isRapidGap);
+          const showConnector =
+            selectedLocation === "all" &&
+            Boolean(conn) &&
+            (conn!.mode === "online" ||
+              (conn!.mode === "physical" &&
+                conn!.distanceKm != null &&
+                conn!.distanceKm > 0));
 
           return (
             <div key={entry.reviewId} className="space-y-2">
@@ -196,7 +223,13 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                         {entry.businessName}
                       </div>
                       {locText && (
-                        <div className="flex items-center gap-1 text-[11px] text-zinc-400 truncate mt-0.5">
+                        <div
+                          className={`flex items-center gap-1 text-[11px] truncate mt-0.5 ${
+                            !isOnline && !hasVerifiedCoords
+                              ? "text-zinc-500 italic"
+                              : "text-zinc-400"
+                          }`}
+                        >
                           {isOnline ? (
                             <Globe2 className="w-3 h-3 shrink-0 text-zinc-500" />
                           ) : (
@@ -242,8 +275,8 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                 </div>
               </div>
 
-              {/* Gap Connector Pill between consecutive timeline reviews (strict physical vs online rules) */}
-              {selectedLocation === "all" && conn && (
+              {/* Gap Connector Pill between consecutive timeline reviews (strict physical vs online rules; omitted if coordinates unverified) */}
+              {showConnector && conn && (
                 <div className="flex items-center justify-center">
                   <button
                     type="button"
@@ -274,16 +307,14 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
 
                     {conn.mode === "online" ? (
                       <span>Online order · {formatDuration(conn.elapsedMinutes)} apart</span>
-                    ) : conn.distanceKm != null && conn.distanceKm > 0 ? (
+                    ) : (
                       <span>
                         {conn.fromCity || conn.fromBusinessName} →{" "}
                         {conn.toCity || conn.toBusinessName} ·{" "}
-                        {conn.distanceKm.toLocaleString()} km ·{" "}
+                        {conn.distanceKm!.toLocaleString()} km ·{" "}
                         {formatDuration(conn.elapsedMinutes)} apart
                         {isImpossible ? " · Impossible Travel Flag" : ""}
                       </span>
-                    ) : (
-                      <span>{formatDuration(conn.elapsedMinutes)} apart</span>
                     )}
                   </button>
                 </div>

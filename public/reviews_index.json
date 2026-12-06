@@ -393,11 +393,11 @@
         "videoId": "rev-1795609669084-wqssm",
         "userId": "usr_sofia_rossi",
         "authorId": "usr_sofia_rossi",
-        "authorName": "Sofia Rossi",
-        "authorHandle": "@sofiarossi",
+        "authorName": "Elena Conti",
+        "authorHandle": "@elena-conti",
         "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
-        "userName": "Sofia Rossi",
-        "userHandle": "@sofiarossi",
+        "userName": "Elena Conti",
+        "userHandle": "@elena-conti",
         "userAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
         "text": "Stayed here last spring — that cozy Le Marais reception feels so authentic and the staff made check-in effortless!",
         "createdAt": "2026-11-25T12:39:49.084Z",
@@ -721,7 +721,7 @@
     "placeName": "Philips",
     "placeCategory": "Consumer Electronics",
     "placeAddress": "Gent",
-    "placeCity": "Gent",
+    "placeCity": "",
     "placeCountry": "Netherlands",
     "placePhone": "",
     "placeEmail": "",
@@ -1198,7 +1198,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_lerner_21",
@@ -1249,8 +1250,8 @@
     "bookmarksCount": 1,
     "sharesCount": 1,
     "commentsCount": 1,
-    "views": 420,
-    "viewsCount": 420,
+    "views": 421,
+    "viewsCount": 421,
     "tags": [
       "Free Case Consultation",
       "Legal Services",
@@ -1273,7 +1274,7 @@
     "businessName": "Lerner and Rowe Injury Attorneys",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/lernerandrowe.com.webp",
-    "placeLogoUrl": "",
+    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%0A%20%20%20%20%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20fill%3D%22%23f59e0b%22%2F%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%2250%22%20y%3D%2262%22%20font-family%3D%22'Arial%20Black'%2C%20Impact%2C%20sans-serif%22%20font-weight%3D%22900%22%20font-size%3D%2234%22%20fill%3D%22%23000000%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-1%22%3ELR%3C%2Ftext%3E%0A%20%20%20%20%3C%2Fsvg%3E",
     "placePhone": "+1 (602) 977-1900",
     "comments": [
       {
@@ -1287,6 +1288,151 @@
         "text": "glad they actually listened, makes a huge difference",
         "createdAt": "2026-11-16T08:15:00.000Z",
         "createdAtMs": 1794816900000,
+        "likesCount": 1,
+        "likedByCreator": false,
+        "isCreator": false,
+        "isVerified": true,
+        "attachments": [],
+        "replies": []
+      }
+    ],
+    "isBookmarked": false,
+    "isLiked": false,
+    "reviewsCount": 1,
+    "reviewCount": 1,
+    "totalReviews": 1,
+    "categoryType": "services"
+  },
+  {
+    "id": "rev_zara_apparel_01",
+    "mediaType": "photo",
+    "photoUrl": "/uploads/photos/rev_zara_apparel_01_zara_com.jpg",
+    "thumbnailUrl": "/uploads/photos/rev_zara_apparel_01_zara_com.jpg",
+    "videoUrl": "",
+    "userId": "usr_sofia_rossi",
+    "userEmail": "sofia.rossi@community.yoouz.internal",
+    "createdAtMs": 1794936796931,
+    "createdAt": "2026-11-17T17:33:16.931Z",
+    "recordedAt": "2026-11-17T17:33:16.931Z",
+    "isLocalUpload": true,
+    "placeId": "zara.com",
+    "placeName": "Zara",
+    "placeCategory": "Fashion & Apparel",
+    "placeAddress": "",
+    "placeCity": "Milan",
+    "venueMode": "physical",
+    "placeLatitude": 45.4654,
+    "placeLongitude": 9.1943,
+    "placeCountry": "Italy",
+    "placeRating": 5,
+    "placeWebsite": "https://zara.com",
+    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M9.8%2062L9.8%2060.3L21%2043.3L17.4%2043.3Q15.4%2043.3%2014.3%2043.4Q13.1%2043.5%2012.6%2043.6L12.1%2046.8L10.8%2046.8L10.8%2041.7L26.4%2041.7L26.4%2043.3L15.1%2060.4L19.4%2060.4Q20.3%2060.4%2021.3%2060.4Q22.2%2060.3%2023%2060.2Q23.8%2060.2%2024.3%2060.1Q24.9%2060%2025.2%2059.9L26.1%2056.1L27.4%2056.1L27%2062%20M31.4%2060.5L34%2060.9L34%2062L27.8%2062L27.8%2060.9L29.3%2060.5L36.5%2041.5L40.9%2041.5L48.1%2060.5L49.7%2060.9L49.7%2062L40.6%2062L40.6%2060.9L43%2060.5L41%2055.2L33.2%2055.2L31.4%2060.5M40.5%2053.6L37.2%2044.6L33.9%2053.6%20M58.8%2053.4L56.3%2053.4L56.3%2060.5L58.9%2060.9L58.9%2062L49.1%2062L49.1%2060.9L51.5%2060.5L51.5%2043.2L48.9%2042.8L48.9%2041.7L58.6%2041.7Q61.2%2041.7%2062.9%2042.1Q64.6%2042.5%2065.6%2043.3Q66.6%2044%2067.1%2045.1Q67.5%2046.1%2067.5%2047.4Q67.5%2048.3%2067.3%2049.2Q67.1%2050.1%2066.6%2050.8Q66.2%2051.5%2065.4%2052.1Q64.6%2052.6%2063.4%2053L68.9%2060.5L71.1%2060.9L71.1%2062L64.5%2062L58.8%2053.4M62.8%2047.4Q62.8%2046.2%2062.6%2045.4Q62.3%2044.6%2061.8%2044.2Q61.3%2043.7%2060.4%2043.5Q59.6%2043.4%2058.4%2043.4L56.3%2043.4L56.3%2051.7L58.5%2051.7Q59.7%2051.7%2060.5%2051.5Q61.4%2051.3%2061.9%2050.7Q62.4%2050.2%2062.6%2049.4Q62.8%2048.6%2062.8%2047.4%20M73.2%2060.5L75.8%2060.9L75.8%2062L69.6%2062L69.6%2060.9L71.1%2060.5L78.3%2041.5L82.7%2041.5L89.9%2060.5L91.4%2060.9L91.4%2062L82.4%2062L82.4%2060.9L84.8%2060.5L82.8%2055.2L75%2055.2L73.2%2060.5M82.2%2053.6L79%2044.6L75.6%2053.6%22%20fill%3D%22%23000000%22%2F%3E%0A%3C%2Fsvg%3E",
+    "placeBannerUrl": "/uploads/brand-assets/banners/zara.com.webp",
+    "authorName": "Elena Conti",
+    "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
+    "author": {
+      "id": "usr_sofia_rossi",
+      "userId": "usr_sofia_rossi",
+      "name": "Elena Conti",
+      "firstName": "Elena",
+      "lastName": "Conti",
+      "handle": "@elena-conti",
+      "email": "sofia.rossi@community.yoouz.internal",
+      "avatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
+      "bio": "Visual storyteller & fashion buyer. Obsessed with natural fabrics, quiet tailoring, and morning espressos.",
+      "location": "Milan, Italy",
+      "city": "Milan",
+      "country": "Italy",
+      "isVerified": true,
+      "passkeyProtected": true,
+      "isLocalGuide": true,
+      "videoReviewCount": 3,
+      "photosCount": 3
+    },
+    "rating": 5,
+    "caption": "Found this timeless tailored trench coat in-store today. Fabric drape and stitching feel incredible for everyday layering.",
+    "description": "Found this timeless tailored trench coat in-store today. Fabric drape and stitching feel incredible for everyday layering.",
+    "dishOrItem": "Tailored Trench Coat",
+    "likes": 15,
+    "bookmarksCount": 5,
+    "sharesCount": 4,
+    "commentsCount": 12,
+    "views": 1240,
+    "viewsCount": 1240,
+    "tags": [
+      "Tailored Trench Coat",
+      "Fashion & Apparel",
+      "PhotoReview"
+    ],
+    "isLandscape": false,
+    "aspectRatio": 0.5625,
+    "isReady": true,
+    "isProcessing": false,
+    "integrityStatus": "standard",
+    "integrityRiskScore": 0,
+    "integrity_status": "standard",
+    "integrity_risk_score": 0,
+    "duration": 0,
+    "likesCount": 15,
+    "bookmarks": 5,
+    "shares": 4,
+    "bannerUrl": "/uploads/brand-assets/banners/zara.com.webp",
+    "businessName": "Zara",
+    "fallbackVideoUrls": [],
+    "ogImage": "/uploads/brand-assets/banners/zara.com.webp",
+    "placePhone": "",
+    "comments": [
+      {
+        "id": "comm_seed_rev_zara_apparel_01_0",
+        "videoId": "rev_zara_apparel_01",
+        "userId": "usr_comm_31",
+        "authorId": "usr_comm_31",
+        "authorName": "Rachel Brooks",
+        "authorHandle": "@rachelbrooks",
+        "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2343A047%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ER%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
+        "text": "need the item code for this coat please",
+        "createdAt": "2026-11-18T01:05:00.000Z",
+        "createdAtMs": 1794963900000,
+        "likesCount": 3,
+        "likedByCreator": false,
+        "isCreator": false,
+        "isVerified": true,
+        "attachments": [],
+        "replies": [
+          {
+            "id": "comm_seed_rev_zara_apparel_01_1",
+            "videoId": "rev_zara_apparel_01",
+            "userId": "usr_sofia_rossi",
+            "authorId": "usr_sofia_rossi",
+            "authorName": "Elena Conti",
+            "authorHandle": "@elena-conti",
+            "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
+            "text": "ill check the tag when im home!",
+            "createdAt": "2026-11-18T02:01:00.000Z",
+            "createdAtMs": 1794967260000,
+            "likesCount": 2,
+            "likedByCreator": true,
+            "isCreator": true,
+            "isVerified": true,
+            "attachments": [],
+            "replies": [],
+            "replyToId": "comm_seed_rev_zara_apparel_01_0",
+            "parentId": "comm_seed_rev_zara_apparel_01_0",
+            "isReply": true
+          }
+        ]
+      },
+      {
+        "id": "comm_seed_rev_zara_apparel_01_2",
+        "videoId": "rev_zara_apparel_01",
+        "userId": "usr_comm_28",
+        "authorId": "usr_comm_28",
+        "authorName": "Nadia",
+        "authorHandle": "@nadia",
+        "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%23546E7A%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3EN%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
+        "text": "looks way more expensive than zara",
+        "createdAt": "2026-11-17T19:45:00.000Z",
+        "createdAtMs": 1794944700000,
         "likesCount": 1,
         "likedByCreator": false,
         "isCreator": false,
@@ -1441,7 +1587,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "beauty"
   },
   {
     "id": "rev_makicafe_32",
@@ -1456,7 +1603,7 @@
     "recordedAt": "2026-11-17T17:17:26.313Z",
     "isLocalUpload": true,
     "placeId": "makicafe.com",
-    "placeName": "Maki Cafe",
+    "placeName": "MAKI",
     "placeCategory": "Restaurant & Food",
     "placeAddress": "",
     "placeCity": "Rockville, MD",
@@ -1515,7 +1662,7 @@
     "bannerUrl": "/uploads/brand-assets/banners/makicafe.com.webp",
     "placeLogoUrl": "/uploads/brand-assets/logos/makicafe.com.webp",
     "logoUrl": "/uploads/brand-assets/logos/makicafe.com.webp",
-    "businessName": "Maki Cafe",
+    "businessName": "MAKI",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/makicafe.com.webp",
     "placePhone": "",
@@ -1561,7 +1708,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_flipper_40",
@@ -1703,153 +1851,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
-  },
-  {
-    "id": "rev_zara_apparel_01",
-    "mediaType": "photo",
-    "photoUrl": "/uploads/photos/rev_zara_apparel_01_zara_com.jpg",
-    "thumbnailUrl": "/uploads/photos/rev_zara_apparel_01_zara_com.jpg",
-    "videoUrl": "",
-    "userId": "usr_sofia_rossi",
-    "userEmail": "sofia.rossi@community.yoouz.internal",
-    "createdAtMs": 1794925800000,
-    "createdAt": "2026-11-17T14:30:00.000Z",
-    "recordedAt": "2026-11-17T14:30:00.000Z",
-    "isLocalUpload": true,
-    "placeId": "zara.com",
-    "placeName": "Zara",
-    "placeCategory": "Fashion & Apparel",
-    "placeAddress": "Online",
-    "placeCity": "Milan",
-    "venueMode": "physical",
-    "placeLatitude": 45.4654,
-    "placeLongitude": 9.1943,
-    "placeCountry": "Italy",
-    "placeRating": 5,
-    "placeWebsite": "https://zara.com",
-    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M9.8%2062L9.8%2060.3L21%2043.3L17.4%2043.3Q15.4%2043.3%2014.3%2043.4Q13.1%2043.5%2012.6%2043.6L12.1%2046.8L10.8%2046.8L10.8%2041.7L26.4%2041.7L26.4%2043.3L15.1%2060.4L19.4%2060.4Q20.3%2060.4%2021.3%2060.4Q22.2%2060.3%2023%2060.2Q23.8%2060.2%2024.3%2060.1Q24.9%2060%2025.2%2059.9L26.1%2056.1L27.4%2056.1L27%2062%20M31.4%2060.5L34%2060.9L34%2062L27.8%2062L27.8%2060.9L29.3%2060.5L36.5%2041.5L40.9%2041.5L48.1%2060.5L49.7%2060.9L49.7%2062L40.6%2062L40.6%2060.9L43%2060.5L41%2055.2L33.2%2055.2L31.4%2060.5M40.5%2053.6L37.2%2044.6L33.9%2053.6%20M58.8%2053.4L56.3%2053.4L56.3%2060.5L58.9%2060.9L58.9%2062L49.1%2062L49.1%2060.9L51.5%2060.5L51.5%2043.2L48.9%2042.8L48.9%2041.7L58.6%2041.7Q61.2%2041.7%2062.9%2042.1Q64.6%2042.5%2065.6%2043.3Q66.6%2044%2067.1%2045.1Q67.5%2046.1%2067.5%2047.4Q67.5%2048.3%2067.3%2049.2Q67.1%2050.1%2066.6%2050.8Q66.2%2051.5%2065.4%2052.1Q64.6%2052.6%2063.4%2053L68.9%2060.5L71.1%2060.9L71.1%2062L64.5%2062L58.8%2053.4M62.8%2047.4Q62.8%2046.2%2062.6%2045.4Q62.3%2044.6%2061.8%2044.2Q61.3%2043.7%2060.4%2043.5Q59.6%2043.4%2058.4%2043.4L56.3%2043.4L56.3%2051.7L58.5%2051.7Q59.7%2051.7%2060.5%2051.5Q61.4%2051.3%2061.9%2050.7Q62.4%2050.2%2062.6%2049.4Q62.8%2048.6%2062.8%2047.4%20M73.2%2060.5L75.8%2060.9L75.8%2062L69.6%2062L69.6%2060.9L71.1%2060.5L78.3%2041.5L82.7%2041.5L89.9%2060.5L91.4%2060.9L91.4%2062L82.4%2062L82.4%2060.9L84.8%2060.5L82.8%2055.2L75%2055.2L73.2%2060.5M82.2%2053.6L79%2044.6L75.6%2053.6%22%20fill%3D%22%23000000%22%2F%3E%0A%3C%2Fsvg%3E",
-    "placeBannerUrl": "/uploads/brand-assets/banners/zara.com.webp",
-    "authorName": "Elena Conti",
-    "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
-    "author": {
-      "id": "usr_sofia_rossi",
-      "userId": "usr_sofia_rossi",
-      "name": "Elena Conti",
-      "firstName": "Elena",
-      "lastName": "Conti",
-      "handle": "@elena-conti",
-      "email": "sofia.rossi@community.yoouz.internal",
-      "avatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
-      "bio": "Visual storyteller & fashion buyer. Obsessed with natural fabrics, quiet tailoring, and morning espressos.",
-      "location": "Milan, Italy",
-      "city": "Milan",
-      "country": "Italy",
-      "isVerified": true,
-      "passkeyProtected": true,
-      "isLocalGuide": true,
-      "videoReviewCount": 3,
-      "photosCount": 3
-    },
-    "rating": 5,
-    "caption": "Found this timeless tailored trench coat in-store today. Fabric drape and stitching feel incredible for everyday layering.",
-    "description": "Found this timeless tailored trench coat in-store today. Fabric drape and stitching feel incredible for everyday layering.",
-    "dishOrItem": "Tailored Trench Coat",
-    "likes": 15,
-    "bookmarksCount": 5,
-    "sharesCount": 4,
-    "commentsCount": 3,
-    "views": 1247,
-    "viewsCount": 1247,
-    "tags": [
-      "Tailored Trench Coat",
-      "Fashion & Apparel",
-      "PhotoReview"
-    ],
-    "isLandscape": false,
-    "aspectRatio": 0.5625,
-    "isReady": true,
-    "isProcessing": false,
-    "bannerUrl": "/uploads/brand-assets/banners/zara.com.webp",
-    "logoUrl": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M9.8%2062L9.8%2060.3L21%2043.3L17.4%2043.3Q15.4%2043.3%2014.3%2043.4Q13.1%2043.5%2012.6%2043.6L12.1%2046.8L10.8%2046.8L10.8%2041.7L26.4%2041.7L26.4%2043.3L15.1%2060.4L19.4%2060.4Q20.3%2060.4%2021.3%2060.4Q22.2%2060.3%2023%2060.2Q23.8%2060.2%2024.3%2060.1Q24.9%2060%2025.2%2059.9L26.1%2056.1L27.4%2056.1L27%2062%20M31.4%2060.5L34%2060.9L34%2062L27.8%2062L27.8%2060.9L29.3%2060.5L36.5%2041.5L40.9%2041.5L48.1%2060.5L49.7%2060.9L49.7%2062L40.6%2062L40.6%2060.9L43%2060.5L41%2055.2L33.2%2055.2L31.4%2060.5M40.5%2053.6L37.2%2044.6L33.9%2053.6%20M58.8%2053.4L56.3%2053.4L56.3%2060.5L58.9%2060.9L58.9%2062L49.1%2062L49.1%2060.9L51.5%2060.5L51.5%2043.2L48.9%2042.8L48.9%2041.7L58.6%2041.7Q61.2%2041.7%2062.9%2042.1Q64.6%2042.5%2065.6%2043.3Q66.6%2044%2067.1%2045.1Q67.5%2046.1%2067.5%2047.4Q67.5%2048.3%2067.3%2049.2Q67.1%2050.1%2066.6%2050.8Q66.2%2051.5%2065.4%2052.1Q64.6%2052.6%2063.4%2053L68.9%2060.5L71.1%2060.9L71.1%2062L64.5%2062L58.8%2053.4M62.8%2047.4Q62.8%2046.2%2062.6%2045.4Q62.3%2044.6%2061.8%2044.2Q61.3%2043.7%2060.4%2043.5Q59.6%2043.4%2058.4%2043.4L56.3%2043.4L56.3%2051.7L58.5%2051.7Q59.7%2051.7%2060.5%2051.5Q61.4%2051.3%2061.9%2050.7Q62.4%2050.2%2062.6%2049.4Q62.8%2048.6%2062.8%2047.4%20M73.2%2060.5L75.8%2060.9L75.8%2062L69.6%2062L69.6%2060.9L71.1%2060.5L78.3%2041.5L82.7%2041.5L89.9%2060.5L91.4%2060.9L91.4%2062L82.4%2062L82.4%2060.9L84.8%2060.5L82.8%2055.2L75%2055.2L73.2%2060.5M82.2%2053.6L79%2044.6L75.6%2053.6%22%20fill%3D%22%23000000%22%2F%3E%0A%3C%2Fsvg%3E",
-    "placePhone": "1800 800 080",
-    "likesCount": 15,
-    "bookmarks": 5,
-    "shares": 4,
-    "comments": [
-      {
-        "id": "comm_seed_rev_zara_apparel_01_0",
-        "videoId": "rev_zara_apparel_01",
-        "userId": "usr_comm_31",
-        "authorId": "usr_comm_31",
-        "authorName": "Rachel Brooks",
-        "authorHandle": "@rachelbrooks",
-        "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2343A047%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ER%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
-        "text": "need the item code for this coat please",
-        "createdAt": "2026-11-18T01:05:00.000Z",
-        "createdAtMs": 1794963900000,
-        "likesCount": 3,
-        "likedByCreator": false,
-        "isCreator": false,
-        "isVerified": true,
-        "attachments": [],
-        "replies": [
-          {
-            "id": "comm_seed_rev_zara_apparel_01_1",
-            "videoId": "rev_zara_apparel_01",
-            "userId": "usr_sofia_rossi",
-            "authorId": "usr_sofia_rossi",
-            "authorName": "Sofia Rossi",
-            "authorHandle": "@sofiarossi",
-            "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3ES%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
-            "text": "ill check the tag when im home!",
-            "createdAt": "2026-11-18T02:01:00.000Z",
-            "createdAtMs": 1794967260000,
-            "likesCount": 2,
-            "likedByCreator": true,
-            "isCreator": true,
-            "isVerified": true,
-            "attachments": [],
-            "replies": [],
-            "replyToId": "comm_seed_rev_zara_apparel_01_0",
-            "parentId": "comm_seed_rev_zara_apparel_01_0",
-            "isReply": true
-          }
-        ]
-      },
-      {
-        "id": "comm_seed_rev_zara_apparel_01_2",
-        "videoId": "rev_zara_apparel_01",
-        "userId": "usr_comm_28",
-        "authorId": "usr_comm_28",
-        "authorName": "Nadia",
-        "authorHandle": "@nadia",
-        "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%23546E7A%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2267px%22%3EN%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
-        "text": "looks way more expensive than zara",
-        "createdAt": "2026-11-17T19:45:00.000Z",
-        "createdAtMs": 1794944700000,
-        "likesCount": 1,
-        "likedByCreator": false,
-        "isCreator": false,
-        "isVerified": true,
-        "attachments": [],
-        "replies": []
-      }
-    ],
-    "duration": 0,
-    "businessName": "Zara",
-    "fallbackVideoUrls": [],
-    "ogImage": "/uploads/brand-assets/banners/zara.com.webp",
-    "isBookmarked": false,
-    "isLiked": false,
-    "reviewsCount": 1,
-    "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "shopping",
-    "integrityStatus": "standard",
-    "integrityRiskScore": 0,
-    "integrity_status": "standard",
-    "integrity_risk_score": 0
+    "categoryType": "tech"
   },
   {
     "id": "rev_w3_nike_45",
@@ -1947,7 +1950,7 @@
     "recordedAt": "2026-11-16T17:56:48.598Z",
     "isLocalUpload": true,
     "placeId": "7-eleven.com",
-    "placeName": "7-Eleven",
+    "placeName": "7-11",
     "placeCategory": "Convenience Store",
     "placeAddress": "",
     "placeCity": "Tokyo",
@@ -2006,7 +2009,7 @@
     "bannerUrl": "/uploads/brand-assets/banners/7-eleven.com.webp",
     "placeLogoUrl": "/uploads/brand-assets/logos/7-eleven.com.svg",
     "logoUrl": "/uploads/brand-assets/logos/7-eleven.com.svg",
-    "businessName": "7-Eleven",
+    "businessName": "7-11",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/7-eleven.com.webp",
     "placePhone": "",
@@ -2034,7 +2037,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "shopping"
   },
   {
     "id": "rev_dunkin_coffee_02",
@@ -2154,7 +2158,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_refalo_22",
@@ -2274,7 +2279,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_bclaw_24",
@@ -2349,7 +2355,7 @@
     "businessName": "Bclaw",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/bclaw.au.webp",
-    "placeLogoUrl": "",
+    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%2309090b%22%2F%3E%0A%20%20%3Crect%20x%3D%224%22%20y%3D%224%22%20width%3D%2292%22%20height%3D%2292%22%20rx%3D%2218%22%20fill%3D%22none%22%20stroke%3D%22%23fbbf24%22%20stroke-width%3D%221.5%22%20opacity%3D%220.8%22%2F%3E%0A%20%20%3Ctext%20x%3D%2250%22%20y%3D%2255%22%20font-family%3D%22Georgia%2C%20serif%22%20font-weight%3D%22bold%22%20font-size%3D%2228%22%20fill%3D%22%23fbbf24%22%20text-anchor%3D%22middle%22%3EBC%3C%2Ftext%3E%0A%20%20%3Ctext%20x%3D%2250%22%20y%3D%2275%22%20font-family%3D%22-apple-system%2C%20sans-serif%22%20font-weight%3D%22600%22%20font-size%3D%228%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%221%22%3ELAWYERS%3C%2Ftext%3E%0A%3C%2Fsvg%3E",
     "placePhone": "",
     "comments": [
       {
@@ -2375,7 +2381,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_regalia_30",
@@ -2517,7 +2524,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_hotel_julien_27",
@@ -2619,8 +2627,8 @@
         "videoId": "rev_hotel_julien_27",
         "userId": "usr_sofia_rossi",
         "authorId": "usr_sofia_rossi",
-        "authorName": "Sofia Rossi",
-        "authorHandle": "@sofiarossi",
+        "authorName": "Elena Conti",
+        "authorHandle": "@elena-conti",
         "authorAvatar": "",
         "text": "did you stay there or just stop for coffee?",
         "createdAt": "2026-11-15T02:35:00.000Z",
@@ -2659,7 +2667,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_apple_tech_03",
@@ -2783,7 +2792,8 @@
     "isLiked": false,
     "reviewsCount": 3,
     "reviewCount": 3,
-    "totalReviews": 3
+    "totalReviews": 3,
+    "categoryType": "tech"
   },
   {
     "id": "rev_soluxecleaning_38",
@@ -2907,7 +2917,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_noma_34",
@@ -3027,7 +3038,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_autowerkplaats_17",
@@ -3147,7 +3159,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "auto"
   },
   {
     "id": "rev_nevada_legal_23",
@@ -3222,7 +3235,7 @@
     "businessName": "Nevada Legal Services",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/nevadalegalservices.org.webp",
-    "placeLogoUrl": "",
+    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%0A%20%20%20%20%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%20%20%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2220%22%20fill%3D%22%231e3a8a%22%2F%3E%0A%20%20%20%20%20%20%3Crect%20x%3D%225%22%20y%3D%225%22%20width%3D%2290%22%20height%3D%2290%22%20rx%3D%2216%22%20fill%3D%22none%22%20stroke%3D%22%233b82f6%22%20stroke-width%3D%222%22%2F%3E%0A%20%20%20%20%20%20%3Ctext%20x%3D%2250%22%20y%3D%2260%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Segoe%20UI'%2C%20Roboto%2C%20sans-serif%22%20font-weight%3D%22900%22%20font-size%3D%2232%22%20fill%3D%22%23ffffff%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-1%22%3ENLS%3C%2Ftext%3E%0A%20%20%20%20%3C%2Fsvg%3E",
     "placePhone": "+1 (702) 386-0404",
     "comments": [
       {
@@ -3248,7 +3261,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_guardslip_33",
@@ -3349,7 +3363,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_jollibee_food_04",
@@ -3424,7 +3439,7 @@
     "businessName": "Jollibee",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/jollibee.com.ph.webp",
-    "placeLogoUrl": "",
+    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20100%20100%22%20width%3D%22100%22%20height%3D%22100%22%3E%0A%20%20%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23e21b23%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2250%22%20cy%3D%2256%22%20r%3D%2222%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2250%22%20cy%3D%2257%22%20r%3D%2220%22%20fill%3D%22%23f8a51d%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2040%2038%20C%2036%2034%2036%2024%2044%2022%20C%2048%2018%2058%2018%2060%2023%20C%2066%2022%2070%2030%2066%2038%20Z%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Crect%20x%3D%2242%22%20y%3D%2234%22%20width%3D%2222%22%20height%3D%226%22%20rx%3D%222%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Crect%20x%3D%2243%22%20y%3D%2238%22%20width%3D%2220%22%20height%3D%222%22%20fill%3D%22%23e21b23%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2036%2044%20C%2040%2040%2060%2040%2064%2044%20C%2064%2048%2036%2048%2036%2044%20Z%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Cellipse%20cx%3D%2243%22%20cy%3D%2254%22%20rx%3D%223.5%22%20ry%3D%225%22%20fill%3D%22%2318181b%22%2F%3E%0A%20%20%3Cellipse%20cx%3D%2257%22%20cy%3D%2254%22%20rx%3D%223.5%22%20ry%3D%225%22%20fill%3D%22%2318181b%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2244.5%22%20cy%3D%2252.5%22%20r%3D%221.5%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2258.5%22%20cy%3D%2252.5%22%20r%3D%221.5%22%20fill%3D%22%23ffffff%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2237%22%20cy%3D%2258%22%20r%3D%223%22%20fill%3D%22%23e21b23%22%2F%3E%0A%20%20%3Ccircle%20cx%3D%2263%22%20cy%3D%2258%22%20r%3D%223%22%20fill%3D%22%23e21b23%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2042%2062%20Q%2050%2070%2058%2062%22%20stroke%3D%22%2318181b%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%0A%20%20%3Cellipse%20cx%3D%2250%22%20cy%3D%2258%22%20rx%3D%223%22%20ry%3D%222%22%20fill%3D%22%23ffffff%22%2F%3E%0A%3C%2Fsvg%3E",
     "placePhone": "",
     "comments": [
       {
@@ -3468,7 +3483,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_benchdepot_37",
@@ -3588,7 +3604,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_praktijk_26",
@@ -3606,7 +3623,7 @@
     "placeName": "Praktijk Nexus",
     "placeCategory": "Spa & Wellness",
     "placeAddress": "",
-    "placeCity": "Gent",
+    "placeCity": "",
     "placeCountry": "Netherlands",
     "placeRating": 5,
     "placeWebsite": "https://praktijk-nexus.nl",
@@ -3690,7 +3707,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_uniqlo_clothing_05",
@@ -3810,7 +3828,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "shopping"
   },
   {
     "id": "rev_villaggio_31",
@@ -3912,7 +3931,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_art_coffee_06",
@@ -3927,7 +3947,7 @@
     "recordedAt": "2026-11-14T17:52:41.148Z",
     "isLocalUpload": true,
     "placeId": "propercoffee.app",
-    "placeName": "Art Coffee Gallery Aberdeen",
+    "placeName": "Proper Coffee",
     "placeCategory": "Restaurant & Cafe",
     "placeAddress": "",
     "placeCity": "Aberdeen",
@@ -3986,7 +4006,7 @@
     "bannerUrl": "/uploads/brand-assets/banners/propercoffee.app.webp",
     "placeLogoUrl": "/uploads/brand-assets/logos/propercoffee.app.webp",
     "logoUrl": "/uploads/brand-assets/logos/propercoffee.app.webp",
-    "businessName": "Art Coffee Gallery Aberdeen",
+    "businessName": "Proper Coffee",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/propercoffee.app.webp",
     "placePhone": "",
@@ -4032,7 +4052,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_celler_35",
@@ -4152,7 +4173,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_brightbeautiful_39",
@@ -4254,7 +4276,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_pintoart_18",
@@ -4271,7 +4294,7 @@
     "placeId": "pintoartmuseum.ph",
     "placeName": "Pinto Art Museum",
     "placeCategory": "Art Museum & Cultural Center",
-    "placeAddress": "",
+    "placeAddress": "Antipolo, Philippines",
     "placeCity": "Antipolo",
     "placeCountry": "Philippines",
     "placeRating": 5,
@@ -4374,7 +4397,11 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels",
+    "placeLatitude": 14.5829,
+    "placeLongitude": 121.1636,
+    "venueMode": "physical"
   },
   {
     "id": "rev_hoteldesgaleries_28",
@@ -4494,7 +4521,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_w3_izci_52",
@@ -4511,9 +4539,9 @@
     "placeId": "izci.be",
     "placeName": "Bosch Car Service Izci",
     "placeCategory": "Auto Repair & Garage",
-    "placeAddress": "",
-    "placeCity": "Phoenix, AZ",
-    "placeCountry": "United States",
+    "placeAddress": "Ghent, Belgium",
+    "placeCity": "Ghent",
+    "placeCountry": "Belgium",
     "placeRating": 5,
     "placeWebsite": "https://izci.be",
     "placeLogoUrl": "/uploads/brand-assets/logos/izci.be.svg",
@@ -4576,7 +4604,10 @@
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
-    "integrity_risk_score": 0
+    "integrity_risk_score": 0,
+    "placeLatitude": 51.0543,
+    "placeLongitude": 3.7174,
+    "venueMode": "physical"
   },
   {
     "id": "rev_w3_apple_44",
@@ -4760,7 +4791,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "auto"
   },
   {
     "id": "rev_havanna_19",
@@ -4862,7 +4894,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_dominos_pizza_07",
@@ -4982,7 +5015,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_easyhotel_29",
@@ -5106,7 +5140,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_w3_cetaphil_41",
@@ -5263,7 +5298,7 @@
     "businessName": "Burger King",
     "fallbackVideoUrls": [],
     "ogImage": "/uploads/brand-assets/banners/bk.com.webp",
-    "placeLogoUrl": "",
+    "placeLogoUrl": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%20120%22%20width%3D%22120%22%20height%3D%22120%22%3E%0A%20%20%3Crect%20width%3D%22120%22%20height%3D%22120%22%20rx%3D%2226%22%20fill%3D%22%23FAF2E7%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2014%2040%20C%2019%2013%2C%20101%2013%2C%20106%2040%20Z%22%20fill%3D%22%23F47F24%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M31.7%2054.2Q31.7%2055.2%2031.3%2055.9Q30.9%2056.6%2030.2%2057.1Q29.5%2057.6%2028.5%2057.8Q27.6%2058%2026.5%2058L19.8%2058L19.8%2044.6L25.9%2044.6Q27.1%2044.6%2028.1%2044.8Q29%2045%2029.6%2045.4Q30.3%2045.8%2030.6%2046.5Q30.9%2047.1%2030.9%2048Q30.9%2049.1%2030.3%2049.9Q29.7%2050.7%2028.4%2050.9Q30%2051.1%2030.8%2052Q31.7%2052.8%2031.7%2054.2M28.1%2048.3Q28.1%2047.4%2027.5%2047.1Q26.9%2046.7%2025.8%2046.7L22.6%2046.7L22.6%2050L25.8%2050Q27%2050%2027.6%2049.6Q28.1%2049.2%2028.1%2048.3M28.9%2054Q28.9%2053.4%2028.7%2053.1Q28.5%2052.7%2028.1%2052.5Q27.7%2052.3%2027.2%2052.2Q26.7%2052.1%2026.2%2052.1L22.6%2052.1L22.6%2055.9L26.3%2055.9Q26.8%2055.9%2027.3%2055.8Q27.8%2055.7%2028.1%2055.5Q28.5%2055.3%2028.7%2054.9Q28.9%2054.5%2028.9%2054%20M39.2%2058.2Q37.9%2058.2%2036.9%2057.9Q35.8%2057.6%2035.1%2057Q34.3%2056.3%2033.9%2055.3Q33.5%2054.3%2033.5%2053L33.5%2044.6L36.3%2044.6L36.3%2052.8Q36.3%2053.6%2036.5%2054.2Q36.7%2054.8%2037.1%2055.2Q37.5%2055.6%2038%2055.8Q38.6%2056%2039.2%2056Q39.9%2056%2040.5%2055.8Q41.1%2055.6%2041.5%2055.2Q41.9%2054.8%2042.1%2054.2Q42.4%2053.5%2042.4%2052.7L42.4%2044.6L45.2%2044.6L45.2%2052.8Q45.2%2054.2%2044.7%2055.2Q44.3%2056.2%2043.5%2056.9Q42.7%2057.6%2041.6%2057.9Q40.5%2058.2%2039.2%2058.2%20M59.7%2058L56.6%2058L53.5%2052.9L50.2%2052.9L50.2%2058L47.4%2058L47.4%2044.6L54.1%2044.6Q55.3%2044.6%2056.3%2044.9Q57.2%2045.1%2057.8%2045.7Q58.5%2046.2%2058.8%2046.9Q59.1%2047.7%2059.1%2048.6Q59.1%2049.3%2058.9%2050Q58.6%2050.6%2058.2%2051.1Q57.8%2051.6%2057.3%2051.9Q56.8%2052.2%2056.1%2052.4L59.7%2058M56.3%2048.7Q56.3%2047.7%2055.6%2047.2Q55%2046.8%2053.8%2046.8L50.2%2046.8L50.2%2050.7L53.9%2050.7Q54.5%2050.7%2054.9%2050.6Q55.4%2050.4%2055.7%2050.2Q56%2049.9%2056.1%2049.5Q56.3%2049.1%2056.3%2048.7%20M67.5%2056Q68.1%2056%2068.7%2055.9Q69.3%2055.8%2069.7%2055.6Q70.2%2055.5%2070.6%2055.3Q71%2055.1%2071.2%2054.9L71.2%2053L68%2053L68%2050.9L73.8%2050.9L73.8%2055.9Q73.3%2056.3%2072.7%2056.7Q72.1%2057.2%2071.2%2057.5Q70.4%2057.8%2069.5%2058Q68.5%2058.2%2067.4%2058.2Q65.7%2058.2%2064.4%2057.7Q63.1%2057.2%2062.3%2056.2Q61.4%2055.3%2061%2054Q60.6%2052.7%2060.6%2051.2Q60.6%2049.7%2061.1%2048.4Q61.5%2047.1%2062.3%2046.2Q63.2%2045.3%2064.5%2044.9Q65.8%2044.4%2067.5%2044.4Q68.8%2044.4%2069.8%2044.6Q70.7%2044.9%2071.5%2045.3Q72.2%2045.8%2072.7%2046.4Q73.2%2047.1%2073.5%2047.9L70.9%2048.7Q70.8%2048.2%2070.5%2047.9Q70.2%2047.5%2069.8%2047.2Q69.3%2046.9%2068.8%2046.8Q68.2%2046.6%2067.5%2046.6Q66.5%2046.6%2065.7%2046.9Q64.9%2047.3%2064.4%2047.9Q63.9%2048.5%2063.7%2049.3Q63.5%2050.2%2063.5%2051.2Q63.5%2052.3%2063.7%2053.2Q64%2054%2064.5%2054.7Q65%2055.3%2065.7%2055.6Q66.5%2056%2067.5%2056%20M87%2058L76%2058L76%2044.6L86.6%2044.6L86.6%2046.8L78.8%2046.8L78.8%2050.1L86%2050.1L86%2052.3L78.8%2052.3L78.8%2055.8L87%2055.8%20M101.1%2058L97.9%2058L94.8%2052.9L91.5%2052.9L91.5%2058L88.7%2058L88.7%2044.6L95.4%2044.6Q96.7%2044.6%2097.6%2044.9Q98.6%2045.1%2099.2%2045.7Q99.8%2046.2%20100.1%2046.9Q100.4%2047.7%20100.4%2048.6Q100.4%2049.3%20100.2%2050Q100%2050.6%2099.6%2051.1Q99.2%2051.6%2098.7%2051.9Q98.1%2052.2%2097.5%2052.4L101.1%2058M97.6%2048.7Q97.6%2047.7%2097%2047.2Q96.3%2046.8%2095.1%2046.8L91.5%2046.8L91.5%2050.7L95.2%2050.7Q95.8%2050.7%2096.3%2050.6Q96.7%2050.4%2097%2050.2Q97.3%2049.9%2097.5%2049.5Q97.6%2049.1%2097.6%2048.7%22%20fill%3D%22%23D62300%22%20stroke%3D%22%23D62300%22%20stroke-width%3D%220.9%22%20stroke-linejoin%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M49.2%2077L45.9%2077L41.1%2070.8L39.4%2072.1L39.4%2077L36.6%2077L36.6%2063.6L39.4%2063.6L39.4%2069.7L45.5%2063.6L48.8%2063.6L43%2069.3%20M53.7%2077L50.9%2077L50.9%2063.6L53.7%2063.6%20M68%2077L64.7%2077L58.9%2066.7Q58.9%2067.1%2058.9%2067.5Q59%2067.9%2059%2068.3Q59%2068.7%2059%2069.1L59%2077L56.5%2077L56.5%2063.6L59.7%2063.6L65.7%2074Q65.6%2073.6%2065.6%2073.2Q65.5%2072.8%2065.5%2072.3Q65.5%2071.9%2065.5%2071.4L65.5%2063.6L68%2063.6%20M77.2%2075Q77.8%2075%2078.4%2074.9Q78.9%2074.8%2079.4%2074.6Q79.9%2074.5%2080.3%2074.3Q80.6%2074.1%2080.9%2073.9L80.9%2072L77.6%2072L77.6%2069.9L83.5%2069.9L83.5%2074.9Q83%2075.3%2082.4%2075.7Q81.7%2076.2%2080.9%2076.5Q80.1%2076.8%2079.1%2077Q78.2%2077.2%2077.1%2077.2Q75.3%2077.2%2074%2076.7Q72.8%2076.2%2071.9%2075.2Q71.1%2074.3%2070.7%2073Q70.3%2071.7%2070.3%2070.2Q70.3%2068.7%2070.7%2067.4Q71.1%2066.1%2072%2065.2Q72.8%2064.3%2074.1%2063.9Q75.4%2063.4%2077.2%2063.4Q78.4%2063.4%2079.4%2063.6Q80.4%2063.9%2081.1%2064.3Q81.9%2064.8%2082.4%2065.4Q82.9%2066.1%2083.2%2066.9L80.6%2067.7Q80.4%2067.2%2080.1%2066.9Q79.8%2066.5%2079.4%2066.2Q79%2065.9%2078.4%2065.8Q77.9%2065.6%2077.2%2065.6Q76.1%2065.6%2075.4%2065.9Q74.6%2066.3%2074.1%2066.9Q73.6%2067.5%2073.4%2068.3Q73.1%2069.2%2073.1%2070.2Q73.1%2071.3%2073.4%2072.2Q73.6%2073%2074.1%2073.7Q74.6%2074.3%2075.4%2074.6Q76.1%2075%2077.2%2075%22%20fill%3D%22%23D62300%22%20stroke%3D%22%23D62300%22%20stroke-width%3D%220.9%22%20stroke-linejoin%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M%2018%2083%20C%2028%20104%2C%2092%20104%2C%20102%2083%20Z%22%20fill%3D%22%23F47F24%22%2F%3E%0A%3C%2Fsvg%3E",
     "placePhone": "",
     "comments": [
       {
@@ -5307,7 +5342,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_hilton_hotel_08",
@@ -5427,7 +5463,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_w3_sephora_46",
@@ -5449,7 +5486,7 @@
     "venueMode": "physical",
     "placeLatitude": 45.4773,
     "placeLongitude": 9.2082,
-    "placeCountry": "USA",
+    "placeCountry": "Italy",
     "placeRating": 3,
     "placeWebsite": "https://sephora.com",
     "placeLogoUrl": "/uploads/brand-assets/logos/sephora.com.webp",
@@ -5632,7 +5669,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "shopping"
   },
   {
     "id": "rev_w3_uniqlo_42",
@@ -5650,8 +5688,8 @@
     "placeName": "Uniqlo US",
     "placeCategory": "Apparel & Clothing",
     "placeAddress": "",
-    "placeCity": "Gent",
-    "placeCountry": "Belgium",
+    "placeCity": "",
+    "placeCountry": "",
     "placeRating": 3,
     "placeWebsite": "https://uniqlo.com",
     "placeLogoUrl": "/uploads/brand-assets/logos/uniqlo.com.svg",
@@ -5916,7 +5954,8 @@
     "isLiked": false,
     "reviewsCount": 2,
     "reviewCount": 2,
-    "totalReviews": 2
+    "totalReviews": 2,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_w3_seveneleven_53",
@@ -6140,7 +6179,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_w3_delta_51",
@@ -6406,7 +6446,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "hotels"
   },
   {
     "id": "rev_w3_mamotcv_55",
@@ -6608,7 +6649,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "restaurants"
   },
   {
     "id": "rev_w3_doordash_43",
@@ -6874,7 +6916,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "services"
   },
   {
     "id": "rev_w3_mcdonalds_49",

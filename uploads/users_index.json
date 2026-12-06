@@ -3,14 +3,18 @@
     "id": "usr_audit_test_1796553067269",
     "uid": "usr_audit_test_1796553067269",
     "email": "",
-    "isAnonymous": false,
+    "isAnonymous": true,
     "yoouzPhotoUser": true,
-    "name": "AuditTesterOne",
-    "username": "AuditTesterOne",
-    "firstName": "AuditTesterOne",
+    "name": "U/AUDIT1",
+    "username": "U/AUDIT1",
+    "firstName": "U/AUDIT1",
     "lastName": "",
-    "handle": "@audittesterone",
-    "updatedAt": "2026-12-06T10:31:07.396Z"
+    "handle": "@u_audit1",
+    "updatedAt": "2026-12-06T10:31:07.336Z",
+    "role": "user",
+    "status": "verified",
+    "isVerified": true,
+    "isRegisteredAccount": true
   },
   {
     "id": "anon_mx3croh8_kd2fsx",
@@ -648,8 +652,8 @@
     "isRegisteredAccount": true,
     "userId": "usr_sofia_rossi",
     "username": "Elena Conti",
-    "firstName": "Sofia",
-    "lastName": "Rossi",
+    "firstName": "Elena",
+    "lastName": "Conti",
     "isAnonymous": false,
     "updatedAt": "2026-11-24T12:58:48.527Z",
     "videoReviewCount": 3,
@@ -1058,7 +1062,7 @@
       "U/R7K2MP"
     ],
     "followedAuthors": [
-      "Sofia Rossi",
+      "Elena Conti",
       "CoffeeFox",
       "Claire Moreau",
       "U/P5M2LD",
@@ -1167,7 +1171,7 @@
     "verified": false,
     "followers": [
       "U/J4DCGH",
-      "Sofia Rossi",
+      "Elena Conti",
       "CoffeeFox",
       "GreenLeaf"
     ],
@@ -1248,7 +1252,7 @@
     "state": "",
     "verified": false,
     "followers": [
-      "Sofia Rossi",
+      "Elena Conti",
       "U/J4DCGH",
       "pixelwanders",
       "Ben W",
@@ -1441,7 +1445,7 @@
     "followedAuthors": [
       "TapasClub",
       "U/R7K2MP",
-      "Sofia Rossi"
+      "Elena Conti"
     ],
     "followedPlaces": [
       "koadamsterdam.com",
@@ -1513,7 +1517,7 @@
     "state": "",
     "verified": false,
     "followers": [
-      "Sofia Rossi",
+      "Elena Conti",
       "Marcus",
       "NordicBite",
       "Sam",
@@ -1562,7 +1566,7 @@
     "state": "",
     "verified": false,
     "followers": [
-      "Sofia Rossi",
+      "Elena Conti",
       "U/J4DCGH",
       "Ben W",
       "U/H9C4YK"
@@ -1738,7 +1742,7 @@
       "nightowl88",
       "TapasClub",
       "U/R7K2MP",
-      "Sofia Rossi"
+      "Elena Conti"
     ],
     "followedPlaces": [
       "koadamsterdam.com",
@@ -2024,7 +2028,7 @@
     "followedAuthors": [
       "TapasClub",
       "U/R7K2MP",
-      "Sofia Rossi",
+      "Elena Conti",
       "CoffeeFox",
       "Claire Moreau"
     ],
@@ -2175,7 +2179,7 @@
     "state": "",
     "verified": false,
     "followers": [
-      "Sofia Rossi",
+      "Elena Conti",
       "Marcus",
       "Hannah",
       "NordicBite",
@@ -2360,7 +2364,7 @@
     "username": "CoffeeFox",
     "verified": false,
     "followers": [
-      "Sofia Rossi",
+      "Elena Conti",
       "NordicBite",
       "U/H9C4YK"
     ],
@@ -2525,7 +2529,7 @@
     "isNewUser": false,
     "memberSince": "Nov 2026",
     "createdAt": "2026-11-21 09:45:22",
-    "updatedAt": "2026-12-06T10:14:32.560Z",
+    "updatedAt": "2026-12-06T10:45:24.876Z",
     "firstName": "U/XLFCF2",
     "lastName": "",
     "verified": false,
@@ -2872,13 +2876,13 @@
     "updatedAt": "2026-11-25T12:27:49.084Z",
     "followers": [
       "U/9D9CY7",
-      "Sofia Rossi",
+      "Elena Conti",
       "pixelwanders",
       "CoffeeFox",
       "GreenLeaf"
     ],
     "followedAuthors": [
-      "Sofia Rossi",
+      "Elena Conti",
       "U/N4W9BX",
       "NordicBite",
       "U/T8V3QZ"

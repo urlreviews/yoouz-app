@@ -4352,6 +4352,30 @@ export const KNOWN_BUSINESS_HEADQUARTERS: Record<string, any> = {
     lat: 51.0371,
     lng: 4.4682
   },
+  "izci.be": {
+    address: "Ghent, Belgium",
+    city: "Ghent",
+    country: "Belgium",
+    category: "Auto Repair & Garage",
+    lat: 51.0543,
+    lng: 3.7174
+  },
+  "izci": {
+    address: "Ghent, Belgium",
+    city: "Ghent",
+    country: "Belgium",
+    category: "Auto Repair & Garage",
+    lat: 51.0543,
+    lng: 3.7174
+  },
+  "pintoartmuseum.ph": {
+    address: "1 Sierra Madre St, Grand Heights Subdivision",
+    city: "Antipolo",
+    country: "Philippines",
+    category: "Arts & Culture",
+    lat: 14.5829,
+    lng: 121.1636
+  },
   "garage-as.be": {
     address: "Battelsesteenweg 282",
     postalCode: "2800",
