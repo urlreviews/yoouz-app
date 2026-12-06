@@ -37,7 +37,8 @@ import {
   UserMinus,
   User,
   Calendar,
-  KeyRound
+  KeyRound,
+  Maximize2
 } from "lucide-react";
 import { registerFaceIdPasskey, restoreAccountWithPasskey, isDesktopPasskeyViewport } from "../lib/passkeyAuth";
 import { VideoAuthor, VideoReview, UserProfile } from "../types";
@@ -65,6 +66,7 @@ import { Globe } from "lucide-react";
 import type { UserIntegrityTimelineResponse } from "../types/integrity";
 import { ReviewerFootprintStrip } from "./integrity/ReviewerFootprintStrip";
 import { UserActivityTimeline } from "./integrity/UserActivityTimeline";
+import { ReviewerAuditModal } from "./integrity/ReviewerAuditModal";
 import { IntegrityBadgePill } from "./integrity/IntegrityBadgePill";
 import { openIntegrityProofDrawer } from "../utils/integrityEvents";
 
@@ -136,13 +138,16 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
   const [videoToDeleteInDrawer, setVideoToDeleteInDrawer] = useState<VideoReview | null>(null);
   const [copiedNotification, setCopiedNotification] = useState("");
   const [activeTab, setActiveTab] = useState<"reviews" | "timeline" | "about">("reviews");
+  const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [integrityTimeline, setIntegrityTimeline] = useState<UserIntegrityTimelineResponse | null>(null);
   const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
 
   // Reset to Photo Reviews tab whenever switching to a different reviewer profile
   useEffect(() => {
     setActiveTab("reviews");
+    setIsAuditModalOpen(false);
     const lookupKey = String(author?.userId || author?.id || author?.name || "").trim();
     if (!lookupKey) {
       setIntegrityTimeline(null);
@@ -999,10 +1004,13 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
     setIsShareModalOpen(true);
   };
 
-  const handleTabClick = (tab: "reviews" | "timeline" | "about") => {
+  const handleTabClick = (tab: "reviews" | "timeline" | "about", focusTabs = false) => {
     setActiveTab(tab);
-    if (contentRef.current) {
-      contentRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    if (contentRef.current && tabBarRef.current) {
+      const tabTop = tabBarRef.current.offsetTop;
+      if (focusTabs || contentRef.current.scrollTop > tabTop) {
+        contentRef.current.scrollTo({ top: tabTop, behavior: "smooth" });
+      }
     }
   };
 
@@ -1308,71 +1316,62 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
         }}
       >
         {/* Mobile Pull Handle Indicator */}
-        <div 
+        <div
           {...swipeProps}
-          className="absolute top-0 left-0 right-0 h-8 flex items-center justify-center z-30 md:hidden cursor-grab active:cursor-grabbing touch-none"
+          className="absolute top-0 left-0 right-0 h-5 flex items-center justify-center z-40 md:hidden cursor-grab active:cursor-grabbing touch-none pointer-events-auto"
         >
-          <div className="w-12 h-1.5 bg-white/60 rounded-full shadow-md mix-blend-difference" />
+          <div className="w-10 h-1 bg-white/40 rounded-full" />
         </div>
 
-        {/* Top Header Banner */}
-        <div 
+        {/* Compact Pinned Top Bar (Back + Reviewer Handle + Desktop Full View + Settings) — Always 1-tap reachable, zero overlap */}
+        <div
           {...swipeProps}
-          className="relative h-40 sm:h-44 w-full shrink-0 flex items-center justify-center bg-[#050506] touch-pan-y"
+          className="relative shrink-0 z-30 flex items-center justify-between gap-2 px-3 pt-[calc(0.5rem+env(safe-area-inset-top,0px))] pb-2 bg-[#050506]/95 backdrop-blur-xl border-b border-white/[0.07] touch-pan-y"
         >
-          {/* Top-Left Back Button (Both Desktop & Mobile) */}
-          <button
-            id="btn-close-creator-panel"
-            onClick={() => {
-              triggerHaptic("light");
-              onClose();
-            }}
-            className="absolute top-[calc(0.75rem+env(safe-area-inset-top,0px))] left-3 w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-xl shadow-xl flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer border border-white/15 z-30"
-            title={t("common.back", "Back to previous page")}
-            aria-label={t("common.back", "Back to previous page")}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-
-          {effectiveBanner ? (
-            <div className="absolute inset-0 w-full h-full bg-[#0a0a0d] overflow-hidden flex items-center justify-center group">
-              {(() => {
-                const resolvedBanner = getProxiedImageUrl(effectiveBanner);
-                const extRef = /^https?:\/\//i.test(resolvedBanner) ? "no-referrer" : undefined;
-                return (
-                  <img
-                    src={resolvedBanner}
-                    alt="Banner"
-                    loading="eager"
-                    decoding="sync"
-                    fetchPriority="high"
-                    className="relative z-10 w-full h-full object-cover p-0"
-                    referrerPolicy={extRef}
-                  />
-                );
-              })()}
-              <div className="absolute inset-0 bg-[linear-gradient(to_top,#050506_0%,rgba(5,5,6,0.68)_18%,rgba(5,5,6,0.16)_38%,rgba(5,5,6,0)_58%,rgba(0,0,0,0.42)_100%)] z-20 pointer-events-none" />
-            </div>
-          ) : (
-            <div
-              className="absolute inset-0 w-full h-full overflow-hidden"
-              style={{
-                backgroundColor: adaptiveBannerPalette.baseColor,
-                backgroundImage: adaptiveBannerPalette.backgroundImage
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              id="btn-close-creator-panel"
+              onClick={() => {
+                triggerHaptic("light");
+                onClose();
               }}
+              className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer border border-white/[0.1] shrink-0"
+              title={t("common.back", "Back to previous page")}
+              aria-label={t("common.back", "Back to previous page")}
             >
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent pointer-events-none" />
-              <div className="absolute inset-0 bg-[linear-gradient(to_top,#050506_0%,rgba(5,5,6,0.5)_24%,rgba(5,5,6,0)_60%,rgba(0,0,0,0.35)_100%)] pointer-events-none" />
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sm font-semibold text-white truncate tracking-tight">
+                {displayName || ""}
+              </span>
+              {isPasskeyProtected && (
+                <CheckCircle className="w-3.5 h-3.5 fill-white text-[#050506] shrink-0" />
+              )}
             </div>
-          )}
+          </div>
 
-          {/* Top Right Action Group - Settings menu (Share lives cleanly in the persistent profile action bar) */}
-          <div className="absolute top-[calc(0.75rem+env(safe-area-inset-top,0px))] right-3 flex items-center gap-2 z-30">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isBusinessProfile && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic("light");
+                  setIsAuditModalOpen(true);
+                }}
+                className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-medium text-zinc-200 hover:text-white transition-all cursor-pointer"
+                title="Open centered full-screen timeline & charts"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Full Audit</span>
+              </button>
+            )}
+
             <div className="relative" ref={settingsMenuRef}>
               <button
                 id="btn-creator-profile-settings"
                 onClick={() => setIsSettingsMenuOpen((prev) => !prev)}
-                className="w-10 h-10 rounded-full bg-black/60 hover:bg-black/80 backdrop-blur-xl shadow-xl flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer border border-white/15"
+                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer border border-white/[0.1]"
                 title={isOwner ? t("profile.accountSettings", "Account & Settings") : t("profile.moreOptions", "More Options")}
                 aria-label={isOwner ? t("profile.accountSettings", "Account & Settings") : t("profile.moreOptions", "More Options")}
               >
@@ -1443,7 +1442,6 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                           <span>{t("profile.notificationPreferences", "Notification Preferences")}</span>
                         </button>
                       )}
-
                     </>
                   ) : (
                     <>
@@ -1504,301 +1502,341 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
               {copiedNotification}
             </div>
           )}
+        </div>
 
-          {/* Overlapping Circular User Avatar (Clearly differentiates People = circle vs Brands = rounded square) */}
-          <div className="absolute -bottom-9 left-5 w-[76px] h-[76px] sm:w-[84px] sm:h-[84px] rounded-full border-[4px] border-[#050506] bg-[#121216] shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center justify-center z-20 ring-1 ring-white/[0.14] overflow-hidden group">
-            {!avatarImgError ? (() => {
-              const creatorAvatarSrc = getSafeAvatarUrl(effectiveAvatar, displayName, author.handle);
-              return (
-                <img
-                  src={creatorAvatarSrc}
-                  alt={displayName}
-                  loading="eager"
-                  decoding="sync"
-                  fetchPriority="high"
-                  className="w-full h-full object-cover rounded-full [image-rendering:-webkit-optimize-contrast]"
-                  referrerPolicy={/^https?:\/\//i.test(creatorAvatarSrc) ? "no-referrer" : undefined}
-                  onError={() => setAvatarImgError(true)}
-                />
-              );
-            })() : (
+        {/* ONE Unified Full-Height Scroll Container (Banner + Details + Footprint + Actions scroll naturally; ONLY Tab Bar sticks!) */}
+        <div
+          ref={contentRef}
+          tabIndex={0}
+          className="flex-1 min-h-0 min-w-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-none touch-pan-y bg-[#050506] focus:outline-none scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent"
+          style={{ paddingBottom: "calc(2.5rem + env(safe-area-inset-bottom, 0px))" }}
+        >
+          {/* Compact Top Header Banner */}
+          <div className="relative h-24 sm:h-28 w-full flex items-center justify-center bg-[#050506]">
+            {effectiveBanner ? (
+              <div className="absolute inset-0 w-full h-full bg-[#0a0a0d] overflow-hidden flex items-center justify-center group">
+                {(() => {
+                  const resolvedBanner = getProxiedImageUrl(effectiveBanner);
+                  const extRef = /^https?:\/\//i.test(resolvedBanner) ? "no-referrer" : undefined;
+                  return (
+                    <img
+                      src={resolvedBanner}
+                      alt="Banner"
+                      loading="eager"
+                      decoding="sync"
+                      fetchPriority="high"
+                      className="relative z-10 w-full h-full object-cover p-0"
+                      referrerPolicy={extRef}
+                    />
+                  );
+                })()}
+                <div className="absolute inset-0 bg-[linear-gradient(to_top,#050506_0%,rgba(5,5,6,0.68)_22%,rgba(5,5,6,0.16)_48%,rgba(5,5,6,0)_72%)] z-20 pointer-events-none" />
+              </div>
+            ) : (
               <div
-                className="w-full h-full rounded-full flex items-center justify-center shadow-inner select-none"
-                style={{ backgroundColor: getAvatarColor(displayName || author.name || "User", author.handle).bg }}
+                className="absolute inset-0 w-full h-full overflow-hidden"
+                style={{
+                  backgroundColor: adaptiveBannerPalette.baseColor,
+                  backgroundImage: adaptiveBannerPalette.backgroundImage
+                }}
               >
-                <span className="font-bold text-3xl text-white drop-shadow-md font-sans">
-                  {getFirstLetter(displayName || author.name || "User")}
-                </span>
+                <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent pointer-events-none" />
+                <div className="absolute inset-0 bg-[linear-gradient(to_top,#050506_0%,rgba(5,5,6,0.5)_28%,rgba(5,5,6,0)_70%)] pointer-events-none" />
               </div>
             )}
 
-            {isOwner && (
-              <button
-                type="button"
-                onClick={() => setIsEditModalOpen(true)}
-                className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer rounded-full"
-                title={t("profile.changePhoto", "Change Photo")}
-                aria-label={t("profile.changePhoto", "Change Photo")}
-              >
-                <Camera className="w-5 h-5" />
-              </button>
-            )}
-            {isOwner && (
-              <button
-                type="button"
-                onClick={() => setIsEditModalOpen(true)}
-                className="sm:hidden absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-zinc-900 border border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95 z-10"
-                title={t("profile.changePhoto", "Change Photo")}
-                aria-label={t("profile.changePhoto", "Change Photo")}
-              >
-                <Camera className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Creator Details Header */}
-        <div className="px-5 pt-11 sm:pt-12 pb-2 bg-[#050506]">
-          <div className="flex items-start justify-between gap-3 mb-2">
-            <div className="min-w-0 flex-1 pr-2">
-              <h1 className="text-2xl font-semibold text-white tracking-[-0.03em] leading-tight [overflow-wrap:anywhere] inline-flex items-center gap-2 flex-wrap font-['Google_Sans',sans-serif]" dir="auto">
-                <bdi dir="auto">{displayName || ""}</bdi>
-                {isPasskeyProtected && (
-                  <span title="Verified Reviewer (Passkey Protected)" className="inline-flex shrink-0">
-                    <CheckCircle className="w-5 h-5 fill-white text-[#050506] shrink-0" />
+            {/* Overlapping Circular User Avatar (Clearly differentiates People = circle vs Brands = rounded square) */}
+            <div className="absolute -bottom-9 left-5 w-[72px] h-[72px] sm:w-[78px] sm:h-[78px] rounded-full border-[4px] border-[#050506] bg-[#121216] shadow-[0_12px_32px_rgba(0,0,0,0.65)] flex items-center justify-center z-20 ring-1 ring-white/[0.14] overflow-hidden group">
+              {!avatarImgError ? (() => {
+                const creatorAvatarSrc = getSafeAvatarUrl(effectiveAvatar, displayName, author.handle);
+                return (
+                  <img
+                    src={creatorAvatarSrc}
+                    alt={displayName}
+                    loading="eager"
+                    decoding="sync"
+                    fetchPriority="high"
+                    className="w-full h-full object-cover rounded-full [image-rendering:-webkit-optimize-contrast]"
+                    referrerPolicy={/^https?:\/\//i.test(creatorAvatarSrc) ? "no-referrer" : undefined}
+                    onError={() => setAvatarImgError(true)}
+                  />
+                );
+              })() : (
+                <div
+                  className="w-full h-full rounded-full flex items-center justify-center shadow-inner select-none"
+                  style={{ backgroundColor: getAvatarColor(displayName || author.name || "User", author.handle).bg }}
+                >
+                  <span className="font-bold text-3xl text-white drop-shadow-md font-sans">
+                    {getFirstLetter(displayName || author.name || "User")}
                   </span>
-                )}
-                {isOwner && !isPasskeyProtected && (
-                  <button
-                    type="button"
-                    onClick={handleRegisterPasskeyInline}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8C78A]/12 hover:bg-[#E8C78A]/20 border border-[#E8C78A]/30 text-[#E8C78A] text-[11px] font-semibold tracking-normal cursor-pointer transition-colors"
-                    title="Save a passkey to back up your account"
-                  >
-                    <KeyRound className="w-3 h-3 text-[#E8C78A] shrink-0" />
-                    <span>Save Passkey</span>
-                  </button>
-                )}
-              </h1>
-            </div>
-
-            {/* Primary Action Button (Follow for other users) */}
-            {!isOwner && (
-              <button
-                onClick={() => onToggleFollow(author.name)}
-                className={`px-4 py-2 rounded-full font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0 border ${
-                  isFollowed
-                    ? "bg-white/[0.06] text-zinc-100 border-white/[0.12] hover:bg-white/[0.12]"
-                    : "bg-white text-zinc-950 hover:bg-zinc-200 border-white shadow-[0_4px_16px_rgba(255,255,255,0.12)]"
-                }`}
-              >
-                {isFollowed ? (
-                  <>
-                    <UserCheck className="w-3.5 h-3.5 text-zinc-200" />
-                    <span>{t("common.following", "Following")}</span>
-                  </>
-                ) : (
-                  <>
-                    <UserPlus className="w-3.5 h-3.5" />
-                    <span>{t("common.follow", "Follow")}</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            {/* Clean Stats Row */}
-            <div className="flex items-center gap-3.5 text-sm flex-wrap text-zinc-300 tabular-nums">
-              <div className="flex items-center gap-1.5">
-                <span className="font-semibold text-white text-[15px]">{authorVideos.length}</span>
-                <span className="text-zinc-400 text-xs font-normal">
-                  {authorVideos.length === 1 ? t("common.photoReview", "Photo Review") : t("common.photoReviews", "Photo Reviews")}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => { setSocialModalOpen("followers"); fetchSocialNetwork(); }}
-                className="flex items-center gap-1.5 text-zinc-300 hover:text-white transition cursor-pointer group"
-              >
-                <span className="font-semibold text-white text-[15px] group-hover:underline">{effectiveFollowersCount}</span>
-                <span className="text-zinc-400 text-xs font-normal group-hover:underline">{t("profile.followers", "Followers")}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setSocialModalOpen("following"); fetchSocialNetwork(); }}
-                className="flex items-center gap-1.5 text-zinc-300 hover:text-white transition cursor-pointer group"
-              >
-                <span className="font-semibold text-white text-[15px] group-hover:underline">{effectiveFollowingCount}</span>
-                <span className="text-zinc-400 text-xs font-normal group-hover:underline">{t("profile.following", "Following")}</span>
-              </button>
-            </div>
-
-            {/* Bio preview right inside the profile header so it's immediately visible on mobile */}
-            {displayBio ? (
-              <p className="text-xs text-zinc-300 leading-relaxed pt-1 break-words">
-                {displayBio}
-              </p>
-            ) : null}
-
-            {/* Premium Metadata Bar: Location & Joined Date */}
-            {(displayLocation || (!isBusinessProfile && memberSinceStr)) && (
-              <div className="flex items-center gap-3.5 text-xs text-zinc-400 font-normal flex-wrap pt-2 mt-1.5 border-t border-white/[0.06]">
-                {displayLocation ? (
-                  <div className="flex items-center gap-1.5 text-zinc-300">
-                    <MapPin className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    <span className="truncate">{displayLocation}</span>
-                  </div>
-                ) : null}
-
-                {!isBusinessProfile && memberSinceStr ? (
-                  <div className="flex items-center gap-1.5 text-zinc-400">
-                    <Calendar className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                    <span>
-                      {t("profile.memberSince", "Member since")} {memberSinceStr}
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Reviewer Footprint Strip (Live Photos, Cities/Countries, Passkey Badge, Conditional Notice — location not duplicated) */}
-        {!isBusinessProfile && (
-          <div className="px-5 pt-2 pb-1 bg-[#050506] shrink-0">
-            <ReviewerFootprintStrip
-              homeCity={integrityTimeline?.homeCity || liveUserProfile?.city || author?.city || null}
-              homeCountry={integrityTimeline?.homeCountry || liveUserProfile?.country || author?.country || null}
-              hideHomeBase={Boolean(displayLocation)}
-              totalReviews={authorVideos.length}
-              uniqueCitiesCount={integrityTimeline?.uniqueCitiesCount || 0}
-              uniqueCountriesCount={integrityTimeline?.uniqueCountriesCount || 0}
-              passkeyVerified={Boolean(
-                integrityTimeline?.passkeyVerified ||
-                (isOwner && (currentUser as any)?.passkeyProtected) ||
-                (author as any)?.passkeyProtected
+                </div>
               )}
-              activeFlagCount={integrityTimeline?.activeFlagCount || 0}
-              onInspectNotices={() => handleTabClick("timeline")}
-            />
+
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(true)}
+                  className="absolute inset-0 bg-black/50 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer rounded-full"
+                  title={t("profile.changePhoto", "Change Photo")}
+                  aria-label={t("profile.changePhoto", "Change Photo")}
+                >
+                  <Camera className="w-5 h-5" />
+                </button>
+              )}
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(true)}
+                  className="sm:hidden absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-zinc-900 border border-white/25 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-95 z-10"
+                  title={t("profile.changePhoto", "Change Photo")}
+                  aria-label={t("profile.changePhoto", "Change Photo")}
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-        )}
 
-        {/* Persistent Profile Action Bar (Save, Share, Chat) — stays visible across Photos, Timeline, and About tabs */}
-        <div className="px-5 pt-2.5 pb-1 bg-[#050506] shrink-0">
-          <div className="flex items-center justify-around gap-1.5 py-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x no-scrollbar whitespace-nowrap">
-            <button
-              id="btn-save-creator"
-              onClick={handleToggleSaveCreator}
-              className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
-              title={isSaved ? t("profile.savedReviewer", "Saved Reviewer") : t("profile.saveReviewer", "Save Reviewer")}
-            >
-              <div
-                className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors border ${
-                  isSaved
-                    ? "bg-[#E8C78A]/15 border-[#E8C78A]/45 text-[#E8C78A]"
-                    : "bg-white/[0.05] text-zinc-100 border-white/[0.09] group-hover:bg-white/[0.11] group-hover:border-white/[0.18]"
-                }`}
-              >
-                {isSaved ? (
-                  <BookmarkCheck className="w-[16px] h-[16px] fill-current" />
-                ) : (
-                  <Bookmark className="w-[16px] h-[16px] stroke-[1.9]" />
+          {/* Creator Details Header */}
+          <div className="px-5 pt-11 pb-2 bg-[#050506]">
+            <div className="flex items-start justify-between gap-3 mb-2">
+              <div className="min-w-0 flex-1 pr-2">
+                <h1 className="text-2xl font-semibold text-white tracking-[-0.03em] leading-tight [overflow-wrap:anywhere] inline-flex items-center gap-2 flex-wrap font-['Google_Sans',sans-serif]" dir="auto">
+                  <bdi dir="auto">{displayName || ""}</bdi>
+                  {isPasskeyProtected && (
+                    <span title="Verified Reviewer (Passkey Protected)" className="inline-flex shrink-0">
+                      <CheckCircle className="w-5 h-5 fill-white text-[#050506] shrink-0" />
+                    </span>
+                  )}
+                  {isOwner && !isPasskeyProtected && (
+                    <button
+                      type="button"
+                      onClick={handleRegisterPasskeyInline}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8C78A]/12 hover:bg-[#E8C78A]/20 border border-[#E8C78A]/30 text-[#E8C78A] text-[11px] font-semibold tracking-normal cursor-pointer transition-colors"
+                      title="Save a passkey to back up your account"
+                    >
+                      <KeyRound className="w-3 h-3 text-[#E8C78A] shrink-0" />
+                      <span>Save Passkey</span>
+                    </button>
+                  )}
+                </h1>
+              </div>
+
+              {/* Primary Action Button (Follow for other users) */}
+              {!isOwner && (
+                <button
+                  onClick={() => onToggleFollow(author.name)}
+                  className={`px-4 py-2 rounded-full font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0 border ${
+                    isFollowed
+                      ? "bg-white/[0.06] text-zinc-100 border-white/[0.12] hover:bg-white/[0.12]"
+                      : "bg-white text-zinc-950 hover:bg-zinc-200 border-white shadow-[0_4px_16px_rgba(255,255,255,0.12)]"
+                  }`}
+                >
+                  {isFollowed ? (
+                    <>
+                      <UserCheck className="w-3.5 h-3.5 text-zinc-200" />
+                      <span>{t("common.following", "Following")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>{t("common.follow", "Follow")}</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              {/* Clean Stats Row */}
+              <div className="flex items-center gap-3.5 text-sm flex-wrap text-zinc-300 tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-white text-[15px]">{authorVideos.length}</span>
+                  <span className="text-zinc-400 text-xs font-normal">
+                    {authorVideos.length === 1 ? t("common.photoReview", "Photo Review") : t("common.photoReviews", "Photo Reviews")}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setSocialModalOpen("followers"); fetchSocialNetwork(); }}
+                  className="flex items-center gap-1.5 text-zinc-300 hover:text-white transition cursor-pointer group"
+                >
+                  <span className="font-semibold text-white text-[15px] group-hover:underline">{effectiveFollowersCount}</span>
+                  <span className="text-zinc-400 text-xs font-normal group-hover:underline">{t("profile.followers", "Followers")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setSocialModalOpen("following"); fetchSocialNetwork(); }}
+                  className="flex items-center gap-1.5 text-zinc-300 hover:text-white transition cursor-pointer group"
+                >
+                  <span className="font-semibold text-white text-[15px] group-hover:underline">{effectiveFollowingCount}</span>
+                  <span className="text-zinc-400 text-xs font-normal group-hover:underline">{t("profile.following", "Following")}</span>
+                </button>
+              </div>
+
+              {/* Bio preview right inside the profile header so it's immediately visible on mobile */}
+              {displayBio ? (
+                <p className="text-xs text-zinc-300 leading-relaxed pt-1 break-words">
+                  {displayBio}
+                </p>
+              ) : null}
+
+              {/* Premium Metadata Bar: Location & Joined Date */}
+              {(displayLocation || (!isBusinessProfile && memberSinceStr)) && (
+                <div className="flex items-center gap-3.5 text-xs text-zinc-400 font-normal flex-wrap pt-2 mt-1.5 border-t border-white/[0.06]">
+                  {displayLocation ? (
+                    <div className="flex items-center gap-1.5 text-zinc-300">
+                      <MapPin className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                      <span className="truncate">{displayLocation}</span>
+                    </div>
+                  ) : null}
+
+                  {!isBusinessProfile && memberSinceStr ? (
+                    <div className="flex items-center gap-1.5 text-zinc-400">
+                      <Calendar className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                      <span>
+                        {t("profile.memberSince", "Member since")} {memberSinceStr}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Reviewer Footprint Strip (Live Photos, Cities/Countries, Passkey Badge, Conditional Notice — location not duplicated) */}
+          {!isBusinessProfile && (
+            <div className="px-5 pt-2 pb-1 bg-[#050506]">
+              <ReviewerFootprintStrip
+                homeCity={integrityTimeline?.homeCity || liveUserProfile?.city || author?.city || null}
+                homeCountry={integrityTimeline?.homeCountry || liveUserProfile?.country || author?.country || null}
+                hideHomeBase={Boolean(displayLocation)}
+                totalReviews={authorVideos.length}
+                uniqueCitiesCount={integrityTimeline?.uniqueCitiesCount || 0}
+                uniqueCountriesCount={integrityTimeline?.uniqueCountriesCount || 0}
+                passkeyVerified={Boolean(
+                  integrityTimeline?.passkeyVerified ||
+                  (isOwner && (currentUser as any)?.passkeyProtected) ||
+                  (author as any)?.passkeyProtected
                 )}
-              </div>
-              <span className="font-medium text-[11px]">
-                {isSaved ? t("profile.saved", "Saved") : t("profile.save", "Save")}
-              </span>
-            </button>
+                activeFlagCount={integrityTimeline?.activeFlagCount || 0}
+                onInspectNotices={() => handleTabClick("timeline", true)}
+              />
+            </div>
+          )}
 
-            <button
-              id="btn-share-creator-action"
-              onClick={() => {
-                triggerHaptic("light");
-                handleShare();
-              }}
-              className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
-              title={t("profile.shareProfile", "Share Profile")}
-            >
-              <div className="w-9 h-9 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
-                <Share2 className="w-[16px] h-[16px] stroke-[1.9]" />
-              </div>
-              <span className="font-medium text-[11px]">{t("common.share", "Share")}</span>
-            </button>
-
-            {!isOwner && onStartChat && (
+          {/* Persistent Profile Action Bar (Save, Share, Chat) — positioned above the tab bar across all tabs */}
+          <div className="px-5 pt-2 pb-1 bg-[#050506]">
+            <div className="flex items-center justify-around gap-1.5 py-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x no-scrollbar whitespace-nowrap">
               <button
-                id="btn-chat-creator-action"
+                id="btn-save-creator"
+                onClick={handleToggleSaveCreator}
+                className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
+                title={isSaved ? t("profile.savedReviewer", "Saved Reviewer") : t("profile.saveReviewer", "Save Reviewer")}
+              >
+                <div
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors border ${
+                    isSaved
+                      ? "bg-[#E8C78A]/15 border-[#E8C78A]/45 text-[#E8C78A]"
+                      : "bg-white/[0.05] text-zinc-100 border-white/[0.09] group-hover:bg-white/[0.11] group-hover:border-white/[0.18]"
+                  }`}
+                >
+                  {isSaved ? (
+                    <BookmarkCheck className="w-[16px] h-[16px] fill-current" />
+                  ) : (
+                    <Bookmark className="w-[16px] h-[16px] stroke-[1.9]" />
+                  )}
+                </div>
+                <span className="font-medium text-[11px]">
+                  {isSaved ? t("profile.saved", "Saved") : t("profile.save", "Save")}
+                </span>
+              </button>
+
+              <button
+                id="btn-share-creator-action"
                 onClick={() => {
                   triggerHaptic("light");
-                  onStartChat(author.userId || author.id || author.name, displayName, effectiveAvatar);
+                  handleShare();
                 }}
                 className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
-                title={t("common.chat", "Chat")}
+                title={t("profile.shareProfile", "Share Profile")}
               >
                 <div className="w-9 h-9 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
-                  <MessageSquare className="w-[16px] h-[16px] stroke-[1.9]" />
+                  <Share2 className="w-[16px] h-[16px] stroke-[1.9]" />
                 </div>
-                <span className="font-medium text-[11px]">{t("common.chat", "Chat")}</span>
+                <span className="font-medium text-[11px]">{t("common.share", "Share")}</span>
               </button>
-            )}
-          </div>
-        </div>
 
-        {/* Clean 3-Tab Segmented Control: Photos | Timeline | About */}
-        <div className="px-5 py-2.5 bg-[#050506] shrink-0">
-          <div className="grid grid-cols-3 p-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
-            <button
-              type="button"
-              onClick={() => handleTabClick("reviews")}
-              className={`py-1.5 rounded-full text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                activeTab === "reviews"
-                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-white font-medium"
-              }`}
-            >
-              <span>{t("profile.photosTab", "Photos")}</span>
-              <span
-                className={`text-[11px] tabular-nums ${
-                  activeTab === "reviews" ? "text-zinc-600 font-semibold" : "text-zinc-500"
+              {!isOwner && onStartChat && (
+                <button
+                  id="btn-chat-creator-action"
+                  onClick={() => {
+                    triggerHaptic("light");
+                    onStartChat(author.userId || author.id || author.name, displayName, effectiveAvatar);
+                  }}
+                  className="flex flex-col items-center gap-1 text-xs text-zinc-400 hover:text-white transition-all group shrink-0 min-w-[56px] cursor-pointer"
+                  title={t("common.chat", "Chat")}
+                >
+                  <div className="w-9 h-9 rounded-full bg-white/[0.05] group-hover:bg-white/[0.11] group-hover:border-white/[0.18] text-zinc-100 flex items-center justify-center border border-white/[0.09] transition-all">
+                    <MessageSquare className="w-[16px] h-[16px] stroke-[1.9]" />
+                  </div>
+                  <span className="font-medium text-[11px]">{t("common.chat", "Chat")}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Sticky 3-Tab Segmented Control: Photos | Timeline | About */}
+          <div
+            ref={tabBarRef}
+            className="sticky top-0 z-20 px-5 py-2.5 bg-[#050506]/95 backdrop-blur-xl border-b border-white/[0.06]"
+          >
+            <div className="grid grid-cols-3 p-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => handleTabClick("reviews")}
+                className={`py-1.5 rounded-full text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  activeTab === "reviews"
+                    ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                    : "text-zinc-400 hover:text-white font-medium"
                 }`}
               >
-                {authorVideos.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabClick("timeline")}
-              className={`py-1.5 rounded-full text-xs transition-all cursor-pointer text-center ${
-                activeTab === "timeline"
-                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-white font-medium"
-              }`}
-            >
-              {t("profile.timelineTab", "Timeline")}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleTabClick("about")}
-              className={`py-1.5 rounded-full text-xs transition-all cursor-pointer text-center ${
-                activeTab === "about"
-                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
-                  : "text-zinc-400 hover:text-white font-medium"
-              }`}
-            >
-              {t("profile.aboutTab", "About")}
-            </button>
+                <span>{t("profile.photosTab", "Photos")}</span>
+                <span
+                  className={`text-[11px] tabular-nums ${
+                    activeTab === "reviews" ? "text-zinc-600 font-semibold" : "text-zinc-500"
+                  }`}
+                >
+                  {authorVideos.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabClick("timeline")}
+                className={`py-1.5 rounded-full text-xs transition-all cursor-pointer text-center ${
+                  activeTab === "timeline"
+                    ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                    : "text-zinc-400 hover:text-white font-medium"
+                }`}
+              >
+                {t("profile.timelineTab", "Timeline")}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabClick("about")}
+                className={`py-1.5 rounded-full text-xs transition-all cursor-pointer text-center ${
+                  activeTab === "about"
+                    ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                    : "text-zinc-400 hover:text-white font-medium"
+                }`}
+              >
+                {t("profile.aboutTab", "About")}
+              </button>
+            </div>
           </div>
-        </div>
 
-        {/* Main Content Area */}
-        <div 
-          ref={contentRef} 
-          tabIndex={0}
-          className="flex-1 min-h-0 min-w-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-y-contain overscroll-x-none touch-pan-y bg-[#050506] focus:outline-none scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent" 
-          style={{ paddingBottom: 'calc(2.25rem + env(safe-area-inset-bottom, 0px))' }}
-        >
+          {/* Tab Content Area */}
+          <div className="pt-2">
           {/* Tab 1 (DEFAULT): PHOTO REVIEWS */}
           {activeTab === "reviews" && (
             <div className="px-4 py-2 space-y-4 animate-in fade-in duration-200">
@@ -1951,6 +1989,7 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
               <UserActivityTimeline
                 timeline={integrityTimeline}
                 loading={isLoadingTimeline}
+                onExpandFullView={() => setIsAuditModalOpen(true)}
                 onInspectReviewProof={(rid) => openIntegrityProofDrawer(rid)}
                 onSelectReview={(entry) => {
                   if (entry.reviewId) onSelectVideo(entry.reviewId);
@@ -2088,10 +2127,23 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
                       Permanently public &amp; unlocked
                     </span>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsAuditModalOpen(true)}
+                    className="hidden md:flex w-full px-4 py-3 items-center justify-between gap-2 text-xs font-medium text-zinc-200 hover:bg-white/[0.04] hover:text-white transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Maximize2 className="w-3.5 h-3.5 text-zinc-400" />
+                      <span>Open Full Desktop Audit View</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                  </button>
                 </div>
               )}
             </div>
           )}
+          </div>
         </div>
       </aside>
 
@@ -3016,6 +3068,21 @@ export const CopoCreatorDrawer: React.FC<CopoCreatorDrawerProps> = ({
           </div>
         </div>
       )}
+
+      {/* Centered Desktop 2-Column Audit Modal (Charts + Handle History + Full Timeline) */}
+      <ReviewerAuditModal
+        isOpen={isAuditModalOpen}
+        onClose={() => setIsAuditModalOpen(false)}
+        displayName={displayName}
+        avatarUrl={avatarImgError ? undefined : getSafeAvatarUrl(effectiveAvatar, displayName, author.handle)}
+        locationLabel={displayLocation || undefined}
+        timeline={integrityTimeline}
+        loading={isLoadingTimeline}
+        onInspectReviewProof={(rid) => openIntegrityProofDrawer(rid)}
+        onSelectReview={(entry) => {
+          if (entry.reviewId) onSelectVideo(entry.reviewId);
+        }}
+      />
 
       {/* Language Selector Modal */}
       <LanguageSelectorModal
