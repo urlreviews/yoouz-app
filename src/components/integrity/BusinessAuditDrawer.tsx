@@ -42,7 +42,9 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   const [mobileTab, setMobileTab] = useState<"overview" | "checks">("overview");
   const scrollBodyRef = useRef<HTMLDivElement>(null);
 
-  const liveNotices = summary?.liveNotices || [];
+  const liveNotices = (summary?.liveNotices || []).filter(
+    (n) => n.ruleCode !== "rule_e_duplicate_caption"
+  );
   const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
   const hasNotices =
     liveNotices.length > 0 ||
@@ -200,19 +202,19 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                   <span className="font-semibold text-white">
                     {totalAlertCount || 1}{" "}
                     {(totalAlertCount || 1) === 1
-                      ? "unusual pattern detected."
-                      : "unusual patterns detected."}
+                      ? "unusual pattern found."
+                      : "unusual patterns found."}
                   </span>{" "}
                   <span className="text-zinc-300">
-                    Tap any highlighted business or account below to see shared reviews and dates.
-                    Every live photo stays visible.
+                    Tap any business or person below to see the exact reviews and dates. Every
+                    photo stays public so you can decide for yourself.
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="font-semibold text-[#E8C78A]">All 5 checks passed.</span>{" "}
+                  <span className="font-semibold text-[#E8C78A]">Everything looks normal.</span>{" "}
                   <span className="text-zinc-300">
-                    No fake review rings, sudden surges, or copy-paste reviews detected.
+                    No shared review groups, sudden bursts, or review swaps found.
                   </span>
                 </>
               )}
@@ -251,7 +253,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
-              <span>Ring Check</span>
+              <span>Trust Checks</span>
               {hasNotices && (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
@@ -375,12 +377,12 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
 
                 <div className="border-t border-white/[0.07]" />
 
-                {/* 2. Verified Real Accounts */}
+                {/* 2. Verified People */}
                 <section className="space-y-2.5 tabular-nums">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold text-white">
                       <ShieldCheck className="w-4 h-4 text-[#E8C78A] shrink-0" />
-                      <span>Verified Real Accounts</span>
+                      <span>Verified People</span>
                     </div>
                     <span className="text-sm font-semibold text-white">
                       {passkeyPct}%
@@ -396,13 +398,13 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                     />
                   </div>
                   <p className="text-[13px] text-zinc-400 leading-relaxed">
-                    Reviews posted from accounts verified with Face ID or Touch ID.
+                    Photos posted by people who verified their account with Face ID or Touch ID.
                   </p>
                 </section>
 
                 <div className="border-t border-white/[0.07]" />
 
-                {/* 3. Where Reviewers Are From */}
+                {/* 3. Where Reviewers Live */}
                 <section className="space-y-3 tabular-nums">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -411,7 +413,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                       ) : (
                         <MapPin className="w-4 h-4 text-[#E8C78A] shrink-0" />
                       )}
-                      <span>Where Reviewers Are From</span>
+                      <span>Where Reviewers Live</span>
                     </div>
                     <span className="text-xs text-zinc-400 truncate max-w-[170px]">
                       {venueLabel}
@@ -421,7 +423,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                   {isOnlineBrand ? (
                     <div className="space-y-2.5">
                       <p className="text-[13px] text-zinc-400 leading-relaxed">
-                        Online and global brands receive authentic reviews from customers anywhere.
+                        Online and global brands get real reviews from customers anywhere.
                       </p>
                       {spread && spread.topHomeLocations.length > 0 && (
                         <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-white/[0.02]">
@@ -444,19 +446,19 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                       <div className="space-y-2.5">
                         {[
                           {
-                            label: "Local to venue",
+                            label: "Lives nearby",
                             count: spread?.localCount || 0,
                             pct: localPct,
                             barClass: "bg-[#E8C78A]",
                           },
                           {
-                            label: "Visiting / out of area",
+                            label: "Visiting from elsewhere",
                             count: spread?.outOfRegionCount || 0,
                             pct: outPct,
                             barClass: "bg-zinc-400",
                           },
                           {
-                            label: "Home city not listed",
+                            label: "City not listed",
                             count: spread?.unverifiedHomeCount || 0,
                             pct: unknownPct,
                             barClass: "bg-zinc-600",
@@ -496,14 +498,14 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                 </section>
               </div>
 
-              {/* Right Column: Fake Review Ring Check + Active Notices + 5 Automated Checks */}
+              {/* Right Column: Shared Group Check + Active Notices + 4 Yoouz Photo/Video Checks */}
               <div
                 className={`${
                   mobileTab === "checks" ? "block" : "hidden"
                 } md:block md:col-span-6 md:border-l md:border-white/[0.08] md:pl-6 space-y-5`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-white">Fake Review Protection</h3>
+                  <h3 className="text-sm font-semibold text-white">Fake Review Checks</h3>
                   {summary?.checkedAt && (
                     <span className="text-xs text-zinc-500 tabular-nums">
                       Updated{" "}
@@ -515,7 +517,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                   )}
                 </div>
 
-                {/* Fake Review Ring Check */}
+                {/* Shared Group Check */}
                 <CoReviewerNetworkOverlapCard
                   report={summary?.coReviewerNetworkOverlap}
                   contextLabel={summary?.businessName || businessName}
@@ -546,21 +548,23 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                   />
                 )}
 
-                {/* Plain-English 5-Check Breakdown */}
+                {/* Plain-English 4-Check Breakdown tailored to Yoouz's live photo/video reviews */}
                 <section className="space-y-2">
-                  <h4 className="text-xs font-semibold text-zinc-400">Automated Checks</h4>
+                  <h4 className="text-xs font-semibold text-zinc-400">4 Things We Check</h4>
                   <div className="divide-y divide-white/[0.07] rounded-2xl border border-white/[0.08] bg-white/[0.02] px-4">
                     {[
                       {
                         code: "network_overlap",
-                        title: "Fake review rings",
-                        detail: "Same accounts reviewing unrelated businesses in the same period",
+                        title: "Same group of people",
+                        detail:
+                          "Checks if the same accounts also reviewed other unrelated businesses around the same time",
                         triggered: networkOverlaps.length > 0,
                       },
                       {
                         code: "rule_a_synchronized_activity",
-                        title: "Same-day rating surges",
-                        detail: "3+ matching 5★ or 1★ reviews posted within 24 hours",
+                        title: "Sudden burst of reviews",
+                        detail:
+                          "Checks if 3 or more accounts posted the same 5★ or 1★ rating within 24 hours",
                         triggered: liveNotices.some(
                           (n) => n.ruleCode === "rule_a_synchronized_activity"
                         ),
@@ -568,23 +572,17 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                       {
                         code: "rule_d_review_bomb",
                         title: "Sudden 1★ attack",
-                        detail: "3+ new or distant accounts posting 1★ in 24 hours",
+                        detail:
+                          "Checks if 3 or more new or far-away accounts left 1★ ratings on the same day",
                         triggered: liveNotices.some((n) => n.ruleCode === "rule_d_review_bomb"),
                       },
                       {
                         code: "rule_d_reciprocal_trading",
-                        title: "Business-to-business swaps",
-                        detail: "Claimed businesses trading 5★ reviews with each other",
+                        title: "Businesses trading 5★ reviews",
+                        detail:
+                          "Checks if two businesses are leaving 5★ reviews for each other",
                         triggered: liveNotices.some(
                           (n) => n.ruleCode === "rule_d_reciprocal_trading"
-                        ),
-                      },
-                      {
-                        code: "rule_e_duplicate_caption",
-                        title: "Copy-paste reviews",
-                        detail: "Identical review text posted across separate accounts",
-                        triggered: liveNotices.some(
-                          (n) => n.ruleCode === "rule_e_duplicate_caption"
                         ),
                       },
                     ].map((rule) => (
@@ -613,7 +611,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                           ) : (
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Clear</span>
+                              <span>Looks normal</span>
                             </>
                           )}
                         </span>

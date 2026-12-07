@@ -70,18 +70,18 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Users className="w-4 h-4 text-[#E8C78A] shrink-0" />
-            <span>Fake Review Ring Check</span>
+            <span>Shared Group Check</span>
           </div>
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E8C78A] shrink-0">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>No ring found</span>
+            <span>None found</span>
           </span>
         </div>
 
         <p className="text-[13px] text-zinc-300 leading-relaxed">
           {mode === "reviewer"
-            ? `Checks if ${contextLabel || "this reviewer"} appears in a group of accounts reviewing the same unrelated businesses around the same time. No coordinated group was found.`
-            : `Checks if the same group of accounts reviewed ${contextLabel || "this business"} and other unrelated businesses around the same time. No coordinated group was found.`}
+            ? `Fake reviewers often work in groups, reviewing the same unrelated businesses around the same time. ${contextLabel || "This person"} does not appear in any shared group.`
+            : `Fake reviews often come from the same group of accounts reviewing different businesses around the same time. None of ${contextLabel || "this business"}'s reviewers appear in a group like that.`}
         </p>
       </div>
     );
@@ -107,7 +107,7 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
               hasHighSeverity ? "text-red-400" : "text-amber-400"
             }`}
           />
-          <span>Possible Fake Review Ring</span>
+          <span>Same Group Reviewed Multiple Places</span>
         </div>
         <span
           className={`inline-flex items-center gap-1.5 text-xs font-medium tabular-nums ${
@@ -117,15 +117,15 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
           <Users className="w-3.5 h-3.5 shrink-0" />
           <span>
             {matrix
-              ? `${matrix.reviewers.length} same accounts · ${matrix.businesses.length} businesses`
-              : `${overlaps.length} shared ${overlaps.length === 1 ? "business" : "businesses"}`}
+              ? `${matrix.reviewers.length} same people · ${matrix.businesses.length} places`
+              : `${overlaps.length} shared ${overlaps.length === 1 ? "place" : "places"}`}
           </span>
         </span>
       </div>
 
       <p className="text-[13px] text-zinc-200 leading-relaxed">
-        The same accounts appear together reviewing multiple businesses in the same time period.
-        Tap any business or reviewer below to inspect the exact reviews and dates.
+        The same accounts reviewed several different businesses around the same time. Tap any
+        business or person below to see the exact ratings and dates.
       </p>
 
       {/* Connected Multi-Business Overlap Matrix (Reviewer × Business Footprint Grid) */}
@@ -230,7 +230,7 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
                           <span>{rev.handle}</span>
                         </span>
                         <span className="text-[11px] text-zinc-400 tabular-nums mt-0.5">
-                          {rev.businessesHitCount}/{matrix.businesses.length} matched
+                          {rev.businessesHitCount} of {matrix.businesses.length} places
                           {rev.extremeRatingPct >= 90 ? " · 1★/5★ only" : ""}
                         </span>
                       </button>

@@ -24,9 +24,9 @@ export const IntegrityBadgePill: React.FC<IntegrityBadgePillProps> = ({
   const isExcluded = status === "excluded_from_score";
   const label = isExcluded
     ? compact
-      ? "Excluded"
-      : "Excluded from Score"
-    : "Pattern Notice";
+      ? "Not counted"
+      : "Not counted in rating"
+    : "Unusual pattern";
 
   return (
     <button
@@ -37,8 +37,8 @@ export const IntegrityBadgePill: React.FC<IntegrityBadgePillProps> = ({
       }}
       title={
         isExcluded
-          ? "View objective activity math — excluded from star score"
-          : "View objective activity pattern notice"
+          ? "View details — photo stays public, rating not counted"
+          : "View details about this unusual pattern"
       }
       className={`inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 transition-colors backdrop-blur-md cursor-pointer select-none ${
         compact ? "px-2 py-0.5 text-[10px] font-medium" : "px-2.5 py-1 text-[11px] font-medium"

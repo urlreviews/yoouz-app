@@ -75,8 +75,8 @@ const ImpossibleTravelCard: React.FC<{ proof: ImpossibleTravelProof }> = ({ proo
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-amber-400">
           <MapPin className="w-4 h-4 shrink-0" />
-          <span className="text-xs font-semibold uppercase tracking-wide">
-            Rapid Distance Gap
+          <span className="text-xs font-semibold">
+            Unusual Travel Timing
           </span>
         </div>
         <span className="text-xs font-mono text-zinc-400">
@@ -139,20 +139,20 @@ const ReviewerRingCard: React.FC<{
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-amber-400">
           <Users className="w-4 h-4 shrink-0" />
-          <span className="text-xs font-semibold uppercase tracking-wide">
-            Overlapping Activity
+          <span className="text-xs font-semibold">
+            Same Group Reviewed Multiple Places
           </span>
         </div>
         <span className="text-[11px] text-zinc-400">
-          {proof.overlappingReviewerCount} accounts · {proof.sharedBusinessCount} places
+          {proof.overlappingReviewerCount} people · {proof.sharedBusinessCount} places
         </span>
       </div>
 
       <p className="text-xs text-zinc-300 leading-relaxed">{proof.summaryText}</p>
 
       <div className="space-y-2">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          Shared Physical Businesses ({proof.windowDays}d window)
+        <div className="text-[11px] font-medium text-zinc-400">
+          Places Reviewed Together (last {proof.windowDays} days)
         </div>
         <div className="space-y-1.5">
           {proof.sharedBusinesses.map((biz) => (
@@ -181,8 +181,8 @@ const ReviewerRingCard: React.FC<{
       </div>
 
       <div className="space-y-2 pt-1">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-          Overlapping Public Handles
+        <div className="text-[11px] font-medium text-zinc-400">
+          Same Accounts
         </div>
         <div className="flex flex-wrap gap-1.5">
           {proof.overlappingReviewers.map((member) => (
@@ -210,12 +210,12 @@ const VelocityBurstCard: React.FC<{ proof: VelocityBurstProof }> = ({ proof }) =
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-amber-400">
           <Activity className="w-4 h-4 shrink-0" />
-          <span className="text-xs font-semibold uppercase tracking-wide">
-            Unusual Activity Spike
+          <span className="text-xs font-semibold">
+            Sudden Burst of Reviews
           </span>
         </div>
         <span className="text-xs font-mono text-amber-400">
-          {proof.multiplier}x baseline
+          {proof.multiplier}x usual pace
         </span>
       </div>
 
@@ -224,8 +224,8 @@ const VelocityBurstCard: React.FC<{ proof: VelocityBurstProof }> = ({ proof }) =
       {/* Pure-SVG Mini Spike Chart */}
       <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3">
         <div className="flex items-center justify-between text-[10px] text-zinc-500 mb-2">
-          <span>Daily review volume (10-day window)</span>
-          <span className="text-amber-400">Burst: {proof.burstWindowHours}h</span>
+          <span>Reviews per day (last 10 days)</span>
+          <span className="text-amber-400">Within {proof.burstWindowHours}h</span>
         </div>
         <svg
           viewBox="0 0 300 72"
@@ -281,9 +281,9 @@ const VelocityBurstCard: React.FC<{ proof: VelocityBurstProof }> = ({ proof }) =
 
       {/* Star Rating Distribution in Burst */}
       <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1">
-        <span>30d Baseline: {proof.baselineDailyAvg}/day</span>
+        <span>Usual pace: {proof.baselineDailyAvg}/day</span>
         <span>
-          5★: {proof.starBreakdown["5"] || 0} · 1★: {proof.starBreakdown["1"] || 0} ({proof.extremeRatingRatio}% extreme)
+          5★: {proof.starBreakdown["5"] || 0} · 1★: {proof.starBreakdown["1"] || 0} ({proof.extremeRatingRatio}% 1★/5★)
         </span>
       </div>
     </div>
@@ -400,10 +400,10 @@ export const ActivityProofDrawer: React.FC<ActivityProofDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-white truncate">
-                Activity Pattern Notice
+                Review Check Details
               </h3>
               <p className="text-[11px] text-zinc-400 truncate">
-                Objective public data · Photo remains publicly visible
+                Photo stays public so you can decide for yourself
               </p>
             </div>
           </div>
@@ -411,7 +411,7 @@ export const ActivityProofDrawer: React.FC<ActivityProofDrawerProps> = ({
             type="button"
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white transition-colors"
-            aria-label="Close pattern notice"
+            aria-label="Close review check details"
           >
             <X className="w-4 h-4" />
           </button>
@@ -421,7 +421,7 @@ export const ActivityProofDrawer: React.FC<ActivityProofDrawerProps> = ({
         <div className="p-5 space-y-4">
           {loading && (
             <div className="py-10 text-center text-xs text-zinc-400">
-              Loading activity math...
+              Loading details...
             </div>
           )}
 
@@ -440,12 +440,12 @@ export const ActivityProofDrawer: React.FC<ActivityProofDrawerProps> = ({
                   <div>
                     <span className="font-semibold text-white">
                       {data.integrityStatus === "excluded_from_score"
-                        ? "Excluded from Star Score:"
-                        : "Pattern Notice:"}
+                        ? "Not counted in rating:"
+                        : "Unusual pattern:"}
                     </span>{" "}
                     {data.integrityStatus === "excluded_from_score"
-                      ? "This live photo stays publicly visible for transparency, but its star rating is automatically excluded from the business's overall star average."
-                      : "An unusual activity pattern was detected on this review. The photo and data below are shown transparently so you can judge for yourself."}
+                      ? "This live photo stays public so everyone can see it, but its star rating is not counted toward this business's average score."
+                      : "We spotted an unusual pattern on this review. The photo and dates below are shown openly so you can judge for yourself."}
                   </div>
                   {(data.businessName || data.authorHandle) && (
                     <div className="text-[11px] text-zinc-500 pt-0.5">

@@ -1045,9 +1045,9 @@ function evaluateRuleASynchronizedActivity(
     id: `live_rule_a_${businessId}_${bestWindow.rating}`,
     ruleCode: "rule_a_synchronized_activity",
     severity,
-    title: "Synchronized Activity Notice",
-    summary: `Synchronized activity: ${bestWindow.entries.length} accounts posted matching ${bestWindow.rating}★ ratings for ${businessName} within 24h${qualifierSuffix}.`,
-    windowLabel: "24h window",
+    title: "Sudden Burst of Reviews",
+    summary: `${bestWindow.entries.length} accounts posted the same ${bestWindow.rating}★ rating for ${businessName} within 24 hours${qualifierSuffix}.`,
+    windowLabel: "Within 24h",
     evidenceBusinesses: [
       {
         businessId,
@@ -1139,9 +1139,9 @@ function evaluateRuleD1ReviewBomb(
     id: `live_rule_d1_bomb_${businessId}`,
     ruleCode: "rule_d_review_bomb",
     severity: "alert",
-    title: "Possible Review-Bomb Spike",
-    summary: `Possible review-bomb spike: ${bestBomb.entries.length} accounts posted 1★ reviews for ${businessName} within 24h (${traits.join(", ")}).`,
-    windowLabel: "24h window",
+    title: "Sudden 1★ Attack",
+    summary: `${bestBomb.entries.length} accounts left 1★ ratings for ${businessName} within 24 hours (${traits.join(", ")}).`,
+    windowLabel: "Within 24h",
     evidenceBusinesses: [
       {
         businessId,
@@ -1349,9 +1349,9 @@ async function detectLiveRuleD2ReciprocalTrading(
               id: `live_rule_d2_recip_${pairKey}`,
               ruleCode: "rule_d_reciprocal_trading",
               severity: "warning",
-              title: "Reciprocal Review Notice",
-              summary: `Reciprocal 5★ exchange: accounts connected to claimed businesses ${nameA} and ${nameB} left matching 5★ reviews for each other.`,
-              windowLabel: "Claimed-owner cross-check",
+              title: "Businesses Trading 5★ Reviews",
+              summary: `Accounts connected to ${nameA} and ${nameB} left 5★ reviews for each other.`,
+              windowLabel: "Owner cross-check",
               evidenceBusinesses: [
                 {
                   businessId: infoA?.businessId || bizA,
@@ -1700,9 +1700,9 @@ async function detectLiveRuleBCoReviewerCluster(
       id: `live_rule_b_${hit.activeBiz.slice(0, 3).sort().join("_")}`,
       ruleCode: "rule_b_co_reviewer_ring",
       severity: hit.effectiveHours <= 72 ? "alert" : "warning",
-      title: "Shared Reviewer Cluster",
+      title: "Same Group Reviewed Multiple Places",
       summary: summaryText,
-      windowLabel: `${hit.effectiveLabel} window`,
+      windowLabel: `Within ${hit.effectiveLabel}`,
       evidenceBusinesses: sharedBusinesses,
       evidenceReviewers: overlappingReviewers,
       evidenceReviewIds,
@@ -2875,6 +2875,14 @@ function normalizeCaptionForDuplicateCheck(raw?: string | null): string {
  * on the same business or across businesses.
  */
 async function detectLiveRuleEDuplicateCaptions(
+  _db: Client,
+  _scope: { businessId?: string; userId?: string }
+): Promise<LiveIntegrityNotice[]> {
+  // Yoouz uses live photo & video reviews (no written text reviews), so text-duplication checks do not apply.
+  return [];
+}
+
+async function _legacyDetectLiveRuleEDuplicateCaptions(
   db: Client,
   scope: { businessId?: string; userId?: string }
 ): Promise<LiveIntegrityNotice[]> {
@@ -3720,9 +3728,9 @@ export async function getUserIntegrityTimeline(
         id: `live_rule_c_${older.reviewId}_${newer.reviewId}`,
         ruleCode: "rule_c_impossible_travel",
         severity: "alert",
-        title: "Impossible Travel Flag",
-        summary: `Impossible travel: ${conn.distanceKm.toLocaleString()} km between ${older.businessName} and ${newer.businessName} in ${formatDurationShort(conn.elapsedMinutes)} (~${conn.impliedSpeedKmh.toLocaleString()} km/h).`,
-        windowLabel: `${formatDurationShort(conn.elapsedMinutes)} gap`,
+        title: "Impossible Travel Timing",
+        summary: `${conn.distanceKm.toLocaleString()} km between ${older.businessName} and ${newer.businessName} in ${formatDurationShort(conn.elapsedMinutes)} (~${conn.impliedSpeedKmh.toLocaleString()} km/h).`,
+        windowLabel: `${formatDurationShort(conn.elapsedMinutes)} apart`,
         evidenceBusinesses: [
           {
             businessId: older.businessId,

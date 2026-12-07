@@ -78,7 +78,9 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
   );
   const totalFlagged = effectiveExcluded + effectiveFlaggedSoft;
   const cluster = summary?.clusterStatus;
-  const liveNotices = summary?.liveNotices || [];
+  const liveNotices = (summary?.liveNotices || []).filter(
+    (n) => n.ruleCode !== "rule_e_duplicate_caption"
+  );
   const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
   const hasNotice = Boolean(
     liveNotices.length > 0 ||
@@ -103,10 +105,10 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
               <ShieldCheck className="w-[18px] h-[18px] text-[#E8C78A] shrink-0" />
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                 <span className="text-[13.5px] font-semibold text-white whitespace-nowrap">
-                  Review Transparency
+                  Review Trust Check
                 </span>
                 <span className="text-xs text-zinc-400 truncate">
-                  · All checks clear
+                  · Looks normal
                 </span>
               </div>
             </div>
@@ -142,11 +144,11 @@ export const BusinessIntegrityHeader: React.FC<BusinessIntegrityHeaderProps> = (
   const alertHeadline =
     primaryNotice?.title ||
     (primaryOverlap
-      ? "Shared Reviewers Detected"
+      ? "Same Group Reviewed Multiple Places"
       : summary?.hasSixtyMinuteSpike || summary?.activeAlertType === "velocity_burst"
-      ? "Unusual Review Surge"
+      ? "Sudden Burst of Reviews"
       : cluster?.detected || summary?.activeAlertType === "reviewer_ring_overlap"
-      ? "Shared Reviewer Group"
+      ? "Same Group Reviewed Multiple Places"
       : "Unusual Activity Notice");
 
   const alertSubline =

@@ -103,7 +103,9 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
   }
 
   const cluster = timeline.clusterStatus;
-  const liveNotices = timeline.liveNotices || [];
+  const liveNotices = (timeline.liveNotices || []).filter(
+    (n) => n.ruleCode !== "rule_e_duplicate_caption"
+  );
   const overlapCount = timeline.coReviewerNetworkOverlap?.overlaps?.length || 0;
   const hasAnyFlag = liveNotices.length > 0 || overlapCount > 0 || Boolean(cluster?.detected);
 
@@ -137,13 +139,11 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
                   <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-amber-200 truncate">
                       {overlapCount > 0
-                        ? `${overlapCount} shared reviewer ${
-                            overlapCount === 1 ? "overlap" : "overlaps"
-                          } detected`
-                        : "Inspect full pattern report"}
+                        ? "Same group reviewed multiple places"
+                        : "Unusual review pattern found"}
                     </div>
                     <div className="text-xs text-zinc-300 truncate">
-                      View ratings, posting pace &amp; shared venues
+                      See ratings, activity &amp; shared businesses
                     </div>
                   </div>
                   <span className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#E8C78A] whitespace-nowrap">
@@ -163,7 +163,7 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <ShieldCheck className="w-4 h-4 text-[#E8C78A] shrink-0" />
                 <span className="text-[13px] font-medium text-white truncate">
-                  No fake review ring found
+                  All review checks look normal
                 </span>
               </div>
               {onExpandFullView && (

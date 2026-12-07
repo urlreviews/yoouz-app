@@ -242,11 +242,11 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[13px] font-semibold text-white">
           <Activity className="w-3.5 h-3.5 text-[#E8C78A] shrink-0" />
-          <span>Posting Pace</span>
+          <span>How Often They Review</span>
         </div>
         <div className="text-xs text-zinc-400">
           <span className={hasBurstPeak ? "text-amber-300 font-medium" : "text-zinc-200"}>
-            Peak 24h: {stats.peak24h}
+            Most in 1 day: {stats.peak24h}
           </span>
           {stats.medianGapMs != null && (
             <>
@@ -311,7 +311,7 @@ export const ReviewerAuditCharts: React.FC<ReviewerAuditChartsProps> = ({
           <span>{formatShortDay(stats.firstMs)}</span>
           <span>
             {stats.spanMs > 0
-              ? `Span: ${formatCompactSpan(stats.spanMs)}`
+              ? `Over ${formatCompactSpan(stats.spanMs)}`
               : "Single date"}
           </span>
           <span>{formatShortDay(stats.lastMs)}</span>

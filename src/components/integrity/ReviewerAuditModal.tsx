@@ -87,7 +87,9 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   if (!isOpen) return null;
 
   const cluster = timeline?.clusterStatus;
-  const liveNotices = timeline?.liveNotices || [];
+  const liveNotices = (timeline?.liveNotices || []).filter(
+    (n) => n.ruleCode !== "rule_e_duplicate_caption"
+  );
   const networkOverlaps = timeline?.coReviewerNetworkOverlap?.overlaps || [];
   const hasNotices =
     liveNotices.length > 0 ||
@@ -219,15 +221,15 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
                     : "unusual patterns found."}
                 </span>{" "}
                 <span className="text-zinc-300">
-                  Tap any highlighted business or account below to see shared reviews and dates.
-                  Every live photo stays visible.
+                  Tap any business or person below to see the exact reviews and dates. Every photo
+                  stays public.
                 </span>
               </>
             ) : (
               <>
-                <span className="font-semibold text-[#E8C78A]">No suspicious patterns found.</span>{" "}
+                <span className="font-semibold text-[#E8C78A]">Everything looks normal.</span>{" "}
                 <span className="text-zinc-300">
-                  No fake review rings, sudden surges, or impossible travel patterns detected.
+                  No shared review groups, sudden bursts, or impossible travel found.
                 </span>
               </>
             )}
