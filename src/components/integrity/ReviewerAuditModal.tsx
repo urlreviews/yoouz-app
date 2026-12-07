@@ -49,6 +49,8 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
 }) => {
   const [mobileTab, setMobileTab] = useState<"summary" | "timeline">("summary");
   const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,10 +58,14 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       } else if (scrollBodyRef.current) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
@@ -82,7 +88,7 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

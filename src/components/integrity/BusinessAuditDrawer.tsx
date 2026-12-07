@@ -41,6 +41,8 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
 }) => {
   const [mobileTab, setMobileTab] = useState<"overview" | "checks">("overview");
   const scrollBodyRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const liveNotices = (summary?.liveNotices || []).filter(
     (n) => n.ruleCode !== "rule_e_duplicate_caption"
@@ -50,17 +52,23 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
     liveNotices.length > 0 ||
     networkOverlaps.length > 0 ||
     Boolean(summary?.clusterStatus?.detected);
+  const hasNoticesRef = useRef(hasNotices);
+  hasNoticesRef.current = hasNotices;
 
   useEffect(() => {
     if (!isOpen) return;
-    setMobileTab(hasNotices ? "checks" : "overview");
+    setMobileTab(hasNoticesRef.current ? "checks" : "overview");
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTop = 0;
     }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       } else if (scrollBodyRef.current) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
@@ -83,7 +91,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isOpen, onClose, hasNotices]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
