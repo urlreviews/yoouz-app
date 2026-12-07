@@ -823,7 +823,7 @@ export const CopoVideoPlayer: React.FC<CopoVideoPlayerProps> = ({
         commentsOpenRef.current ||
         moreMenuVideo !== null ||
         targetEl?.closest?.(
-          "#copo-comments-modal-root, #copo-comments-panel, #yoouz-report-modal-overlay, #yoouz-report-modal-dialog, #yoouz-share-modal-overlay, #yoouz-share-modal-dialog, #copo-create-review-modal, #copo-auth-modal, textarea, input, select, [contenteditable='true']"
+          "[role='dialog'], #copo-comments-modal-root, #copo-comments-panel, #yoouz-report-modal-overlay, #yoouz-report-modal-dialog, #yoouz-share-modal-overlay, #yoouz-share-modal-dialog, #copo-create-review-modal, #copo-auth-modal, textarea, input, select, [contenteditable='true']"
         ) !== null
       ) {
         return;

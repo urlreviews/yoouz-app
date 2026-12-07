@@ -158,22 +158,17 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
               type="button"
               onClick={onExpandFullView}
               disabled={!onExpandFullView}
-              className="w-full min-h-[48px] rounded-2xl border border-white/[0.09] bg-white/[0.025] hover:bg-white/[0.05] hover:border-[#E8C78A]/35 px-4 py-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+              className="w-full min-h-[44px] rounded-xl border border-white/[0.08] bg-white/[0.025] hover:bg-white/[0.05] hover:border-[#E8C78A]/35 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <ShieldCheck className="w-[18px] h-[18px] text-[#E8C78A] shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[13px] font-semibold text-white truncate">
-                    All review checks clear
-                  </div>
-                  <div className="text-xs text-zinc-400 truncate">
-                    View ratings, pace &amp; location history
-                  </div>
-                </div>
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-[#E8C78A] shrink-0" />
+                <span className="text-[13px] font-medium text-white truncate">
+                  No fake review ring found
+                </span>
               </div>
               {onExpandFullView && (
                 <span className="inline-flex items-center gap-0.5 shrink-0 text-xs font-medium text-[#E8C78A] whitespace-nowrap">
-                  <span>Open</span>
+                  <span>Full Report</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </span>
               )}
@@ -182,8 +177,8 @@ export const UserActivityTimeline: React.FC<UserActivityTimelineProps> = ({
         </>
       )}
 
-      {/* Clean Single-Row Horizontal Location Filter */}
-      {timeline.topLocations.length > 0 && (
+      {/* Clean Single-Row Horizontal Location Filter (shown only when 2+ distinct locations exist) */}
+      {timeline.topLocations.length > 1 && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           <button
             type="button"

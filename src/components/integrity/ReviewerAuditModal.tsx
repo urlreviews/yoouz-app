@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
   CheckCircle,
   MapPin,
-  History,
   ShieldCheck,
   AlertTriangle,
   BarChart3,
@@ -32,7 +31,8 @@ interface ReviewerAuditModalProps {
 
 /**
  * Centered Obsidian & Champagne-Gold Reviewer Full Report (Desktop) & Tabbed Bottom Sheet (Mobile).
- * Uses bounded flex columns + portal wheel isolation so both columns scroll effortlessly.
+ * Uses ONE single unified smooth scroll body so desktop users can scroll all the way down from
+ * anywhere in the modal (mouse wheel, trackpad, or arrow keys) without competing hidden scrollbars.
  */
 export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   isOpen,
@@ -48,14 +48,36 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
   onSelectReviewer,
 }) => {
   const [mobileTab, setMobileTab] = useState<"summary" | "timeline">("summary");
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setMobileTab("summary");
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
+      } else if (scrollBodyRef.current) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop += 72;
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop -= 72;
+        } else if (e.key === "PageDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop += 320;
+        } else if (e.key === "PageUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop -= 320;
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -78,14 +100,6 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
     liveNotices.length +
     (liveNotices.some((n) => n.ruleCode === "rule_b_co_reviewer_ring") ? 0 : networkOverlaps.length);
 
-  const hist = timeline?.handleHistory || [];
-  const handleSummary =
-    hist.length === 0
-      ? "Original username · Never renamed"
-      : hist.length === 1
-      ? `Originally ${timeline?.originalHandle || hist[0].previousHandle} · Renamed once`
-      : `Originally ${timeline?.originalHandle || hist[0].previousHandle} · Renamed ${hist.length} times`;
-
   const totalReviews = timeline?.totalReviews ?? 0;
   const uniqueCities = timeline?.uniqueCitiesCount ?? 0;
   const uniqueCountries = timeline?.uniqueCountriesCount ?? 0;
@@ -99,9 +113,10 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
       onClick={onClose}
       onWheel={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <div
-        className="w-full md:max-w-5xl h-[92dvh] md:h-[86vh] md:max-h-[840px] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.11] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
+        className="w-full md:max-w-5xl max-h-[92dvh] md:max-h-[88vh] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.11] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Subtle Mobile Drag Handle */}
@@ -109,7 +124,7 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           <div className="w-10 h-1 rounded-full bg-white/15" />
         </div>
 
-        {/* Clean Single-Row Modal Top Bar */}
+        {/* Pinned Top Bar */}
         <header className="px-5 md:px-6 py-4 border-b border-white/[0.08] bg-[#070709] flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3.5 min-w-0">
             {avatarUrl ? (
@@ -175,7 +190,7 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           </button>
         </header>
 
-        {/* Plain-English 3-Second Verdict Banner */}
+        {/* Pinned 3-Second Plain-English Verdict Bar */}
         <div
           className={`px-5 md:px-6 py-3 border-b border-white/[0.08] shrink-0 flex items-start sm:items-center gap-3 ${
             hasNotices
@@ -204,15 +219,15 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
                     : "unusual patterns found."}
                 </span>{" "}
                 <span className="text-zinc-300">
-                  Tap any highlighted business or reviewer below to inspect shared reviews and exact
-                  dates. Every live photo remains visible.
+                  Tap any highlighted business or account below to see shared reviews and dates.
+                  Every live photo stays visible.
                 </span>
               </>
             ) : (
               <>
                 <span className="font-semibold text-[#E8C78A]">No suspicious patterns found.</span>{" "}
                 <span className="text-zinc-300">
-                  No shared reviewer rings, rating surges, or unusual travel patterns detected.
+                  No fake review rings, sudden surges, or impossible travel patterns detected.
                 </span>
               </>
             )}
@@ -224,7 +239,10 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 border border-white/[0.08]">
             <button
               type="button"
-              onClick={() => setMobileTab("summary")}
+              onClick={() => {
+                setMobileTab("summary");
+                if (scrollBodyRef.current) scrollBodyRef.current.scrollTop = 0;
+              }}
               className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 mobileTab === "summary"
                   ? "bg-white text-zinc-950 font-semibold"
@@ -243,7 +261,10 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setMobileTab("timeline")}
+              onClick={() => {
+                setMobileTab("timeline");
+                if (scrollBodyRef.current) scrollBodyRef.current.scrollTop = 0;
+              }}
               className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-medium transition-colors cursor-pointer tabular-nums whitespace-nowrap ${
                 mobileTab === "timeline"
                   ? "bg-white text-zinc-950 font-semibold"
@@ -256,74 +277,22 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
           </div>
         </div>
 
-        {/* Bounded Flex Body: Independent Smooth Scrolling in Both Desktop Columns & Active Mobile Tab */}
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row md:divide-x divide-white/[0.08] overflow-hidden">
-          {/* Left Pane: KPIs + Shared Reviewers + Notices + Full Charts + Username History */}
-          <div
-            className={`${
-              mobileTab === "summary" ? "flex-1 block" : "hidden"
-            } md:block md:w-[44%] md:shrink-0 h-full min-h-0 overflow-y-auto overscroll-contain p-5 pb-8 space-y-5 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
-          >
-            {/* Quick Scannable KPI Tiles */}
-            <div className="grid grid-cols-3 gap-2.5 tabular-nums">
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2.5">
-                <div className="text-[11px] text-zinc-400">Overlap</div>
-                <div
-                  className={`text-base font-semibold mt-0.5 ${
-                    networkOverlaps.length > 0 ? "text-amber-300" : "text-[#E8C78A]"
-                  }`}
-                >
-                  {networkOverlaps.length}
-                </div>
-                <div className="text-[11px] text-zinc-500 truncate">
-                  {networkOverlaps.length === 1 ? "shared place" : "shared places"}
-                </div>
-              </div>
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2.5">
-                <div className="text-[11px] text-zinc-400">Cities</div>
-                <div className="text-base font-semibold text-white mt-0.5">
-                  {uniqueCities > 0 ? uniqueCities : "Online"}
-                </div>
-                <div className="text-[11px] text-zinc-500 truncate">
-                  {uniqueCities > 0
-                    ? uniqueCities === 1
-                      ? "verified city"
-                      : "verified cities"
-                    : "online only"}
-                </div>
-              </div>
-              <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2.5">
-                <div className="text-[11px] text-zinc-400">Renames</div>
-                <div
-                  className={`text-base font-semibold mt-0.5 ${
-                    hist.length > 0 ? "text-amber-300" : "text-white"
-                  }`}
-                >
-                  {hist.length}
-                </div>
-                <div className="text-[11px] text-zinc-500 truncate">
-                  {hist.length === 0 ? "original name" : "name changes"}
-                </div>
-              </div>
-            </div>
-
-            <CoReviewerNetworkOverlapCard
-              report={timeline?.coReviewerNetworkOverlap}
-              contextLabel={displayName}
-              onSelectBusiness={(bizId, bizName) => {
-                onClose();
-                onSelectBusiness?.(bizId, bizName);
-              }}
-              onSelectReviewer={(uid, handle) => {
-                onClose();
-                onSelectReviewer?.(uid, handle);
-              }}
-            />
-
-            {(liveNotices.length > 0 || Boolean(cluster?.detected)) && (
-              <LiveIntegrityNoticesPanel
-                notices={liveNotices}
-                clusterStatus={cluster}
+        {/* Unified Single-Scroll Modal Body: scrolls smoothly from ANY cursor position on Desktop & Mobile */}
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 md:p-6 bg-[#050506]"
+        >
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+            {/* Left Column: Fake Review Ring Check + Notices + Full Charts */}
+            <div
+              className={`${
+                mobileTab === "summary" ? "block" : "hidden"
+              } md:block md:col-span-5 space-y-5`}
+            >
+              <CoReviewerNetworkOverlapCard
+                report={timeline?.coReviewerNetworkOverlap}
+                contextLabel={displayName}
+                mode="reviewer"
                 onSelectBusiness={(bizId, bizName) => {
                   onClose();
                   onSelectBusiness?.(bizId, bizName);
@@ -333,42 +302,45 @@ export const ReviewerAuditModal: React.FC<ReviewerAuditModalProps> = ({
                   onSelectReviewer?.(uid, handle);
                 }}
               />
-            )}
 
-            {/* Full Charts (Ratings + Activity + Places) */}
-            {timeline && <ReviewerAuditCharts timeline={timeline} mode="full" />}
+              {(liveNotices.length > 0 || Boolean(cluster?.detected)) && (
+                <LiveIntegrityNoticesPanel
+                  notices={liveNotices}
+                  clusterStatus={cluster}
+                  onSelectBusiness={(bizId, bizName) => {
+                    onClose();
+                    onSelectBusiness?.(bizId, bizName);
+                  }}
+                  onSelectReviewer={(uid, handle) => {
+                    onClose();
+                    onSelectReviewer?.(uid, handle);
+                  }}
+                />
+              )}
 
-            {/* Public Username History */}
-            <div className="rounded-2xl border border-white/[0.08] bg-white/[0.025] px-4 py-3.5 space-y-1">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-white">
-                  <History className="w-3.5 h-3.5 text-[#E8C78A] shrink-0" />
-                  <span>Username History</span>
-                </span>
-                <span className="text-[11px] text-zinc-500">Always public</span>
-              </div>
-              <p className="text-[13px] text-zinc-300 leading-relaxed">{handleSummary}</p>
+              {/* Full Charts (Ratings + Posting Pace + Places & Categories) */}
+              {timeline && <ReviewerAuditCharts timeline={timeline} mode="full" />}
             </div>
-          </div>
 
-          {/* Right Pane: Full-Height Chronological Activity Timeline */}
-          <div
-            className={`${
-              mobileTab === "timeline" ? "flex-1 block" : "hidden"
-            } md:block md:flex-1 h-full min-h-0 overflow-y-auto overscroll-contain p-5 pb-8 bg-[#050506] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
-          >
-            <UserActivityTimeline
-              timeline={timeline}
-              loading={loading}
-              hideTopSummary
-              onInspectReviewProof={(rid) => {
-                onInspectReviewProof(rid);
-              }}
-              onSelectReview={(entry) => {
-                onClose();
-                onSelectReview?.(entry);
-              }}
-            />
+            {/* Right Column: Complete Chronological Review History */}
+            <div
+              className={`${
+                mobileTab === "timeline" ? "block" : "hidden"
+              } md:block md:col-span-7 md:border-l md:border-white/[0.08] md:pl-6`}
+            >
+              <UserActivityTimeline
+                timeline={timeline}
+                loading={loading}
+                hideTopSummary
+                onInspectReviewProof={(rid) => {
+                  onInspectReviewProof(rid);
+                }}
+                onSelectReview={(entry) => {
+                  onClose();
+                  onSelectReview?.(entry);
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>

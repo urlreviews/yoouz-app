@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
@@ -9,7 +9,7 @@ import {
   Globe2,
   CheckCircle2,
   BarChart3,
-  Network,
+  Users,
 } from "lucide-react";
 import type { BusinessIntegritySummary } from "../../types/integrity";
 import { LiveIntegrityNoticesPanel } from "./LiveIntegrityNoticesPanel";
@@ -27,8 +27,8 @@ interface BusinessAuditDrawerProps {
 
 /**
  * Centered Obsidian & Champagne-Gold Business Review Transparency Modal (Desktop)
- * & Tabbed Bottom Sheet (Mobile). Bounded flex columns + portal wheel isolation ensure
- * effortless native scrolling on every device.
+ * & Tabbed Bottom Sheet (Mobile). Uses ONE unified smooth scroll body so desktop and mobile
+ * users can scroll cleanly all the way down without competing inner scrollbars.
  */
 export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   isOpen,
@@ -40,6 +40,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   onSelectReviewer,
 }) => {
   const [mobileTab, setMobileTab] = useState<"overview" | "checks">("overview");
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
 
   const liveNotices = summary?.liveNotices || [];
   const networkOverlaps = summary?.coReviewerNetworkOverlap?.overlaps || [];
@@ -51,10 +52,31 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     setMobileTab(hasNotices ? "checks" : "overview");
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
+      } else if (scrollBodyRef.current) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop += 72;
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop -= 72;
+        } else if (e.key === "PageDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop += 320;
+        } else if (e.key === "PageUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          scrollBodyRef.current.scrollTop -= 320;
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
@@ -100,9 +122,10 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
       onClick={onClose}
       onWheel={(e) => e.stopPropagation()}
       onTouchMove={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
     >
       <div
-        className="w-full md:max-w-4xl h-[92dvh] md:h-[85vh] md:max-h-[820px] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.11] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
+        className="w-full md:max-w-4xl max-h-[92dvh] md:max-h-[88vh] rounded-t-[24px] md:rounded-[24px] bg-[#09090b] border border-white/[0.11] shadow-[0_32px_96px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-in slide-in-from-bottom md:zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Subtle Mobile Drag Handle */}
@@ -110,7 +133,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           <div className="w-10 h-1 rounded-full bg-white/15" />
         </div>
 
-        {/* Clean Single-Row Modal Header */}
+        {/* Pinned Header */}
         <header className="px-5 md:px-6 py-4 border-b border-white/[0.08] bg-[#070709] flex items-center justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-white truncate tracking-tight">
@@ -151,7 +174,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           </button>
         </header>
 
-        {/* Single Clear 3-Second Verdict Bar */}
+        {/* Pinned 3-Second Plain-English Verdict Bar */}
         {!loading && summary && (
           <div
             className={`px-5 md:px-6 py-3 border-b border-white/[0.08] shrink-0 flex items-start sm:items-center gap-3 ${
@@ -181,15 +204,15 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                       : "unusual patterns detected."}
                   </span>{" "}
                   <span className="text-zinc-300">
-                    Tap any highlighted business or reviewer below to inspect shared reviews and
-                    dates. Every live photo remains visible.
+                    Tap any highlighted business or account below to see shared reviews and dates.
+                    Every live photo stays visible.
                   </span>
                 </>
               ) : (
                 <>
                   <span className="font-semibold text-[#E8C78A]">All 5 checks passed.</span>{" "}
                   <span className="text-zinc-300">
-                    No shared reviewer rings, sudden surges, or copy-paste reviews detected.
+                    No fake review rings, sudden surges, or copy-paste reviews detected.
                   </span>
                 </>
               )}
@@ -202,7 +225,10 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-900 border border-white/[0.08]">
             <button
               type="button"
-              onClick={() => setMobileTab("overview")}
+              onClick={() => {
+                setMobileTab("overview");
+                if (scrollBodyRef.current) scrollBodyRef.current.scrollTop = 0;
+              }}
               className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 mobileTab === "overview"
                   ? "bg-white text-zinc-950 font-semibold"
@@ -214,15 +240,18 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setMobileTab("checks")}
+              onClick={() => {
+                setMobileTab("checks");
+                if (scrollBodyRef.current) scrollBodyRef.current.scrollTop = 0;
+              }}
               className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 mobileTab === "checks"
                   ? "bg-white text-zinc-950 font-semibold"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Network className="w-3.5 h-3.5 shrink-0" />
-              <span>Pattern Checks</span>
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>Ring Check</span>
               {hasNotices && (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
@@ -234,20 +263,23 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
           </div>
         </div>
 
-        {/* Bounded Flex Body: Smooth Independent Scrolling on Desktop & Mobile */}
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row md:divide-x divide-white/[0.08] overflow-hidden">
-          {/* Left Column: Activity + Verified Accounts + Reviewer Locations */}
-          <div
-            className={`${
-              mobileTab === "overview" ? "flex-1 block" : "hidden"
-            } md:block md:w-1/2 md:shrink-0 h-full min-h-0 overflow-y-auto overscroll-contain p-5 md:p-6 pb-8 space-y-6 bg-[#070709]/60 scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
-          >
-            {loading && !summary ? (
-              <div className="py-12 text-center text-sm text-zinc-400">
-                Loading review transparency...
-              </div>
-            ) : (
-              <>
+        {/* Unified Single-Scroll Modal Body */}
+        <div
+          ref={scrollBodyRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 md:p-6 bg-[#050506]"
+        >
+          {loading && !summary ? (
+            <div className="py-12 text-center text-sm text-zinc-400">
+              Loading review transparency...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Activity + Verified Accounts + Reviewer Locations */}
+              <div
+                className={`${
+                  mobileTab === "overview" ? "block" : "hidden"
+                } md:block md:col-span-6 space-y-6`}
+              >
                 {/* 1. Recent Review Activity */}
                 <section className="space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
@@ -364,7 +396,7 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                     />
                   </div>
                   <p className="text-[13px] text-zinc-400 leading-relaxed">
-                    Reviews posted from accounts verified with a device key (Face ID or Touch ID).
+                    Reviews posted from accounts verified with Face ID or Touch ID.
                   </p>
                 </section>
 
@@ -462,135 +494,136 @@ export const BusinessAuditDrawer: React.FC<BusinessAuditDrawerProps> = ({
                     </>
                   )}
                 </section>
-              </>
-            )}
-          </div>
-
-          {/* Right Column: Shared Reviewers + Active Notices + 5 Plain-English Checks */}
-          <div
-            className={`${
-              mobileTab === "checks" ? "flex-1 block" : "hidden"
-            } md:block md:flex-1 h-full min-h-0 overflow-y-auto overscroll-contain p-5 md:p-6 pb-8 space-y-5 bg-[#050506] scrollbar-thin scrollbar-thumb-white/15 scrollbar-track-transparent`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-white">Review Pattern Checks</h3>
-              {summary?.checkedAt && (
-                <span className="text-xs text-zinc-500 tabular-nums">
-                  Updated{" "}
-                  {new Date(summary.checkedAt).toLocaleTimeString([], {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
-              )}
-            </div>
-
-            {/* Shared Reviewers Across Businesses */}
-            <CoReviewerNetworkOverlapCard
-              report={summary?.coReviewerNetworkOverlap}
-              contextLabel={summary?.businessName || businessName}
-              onSelectBusiness={(bizId, bizName) => {
-                onClose();
-                onSelectBusiness?.(bizId, bizName);
-              }}
-              onSelectReviewer={(uid, handle) => {
-                onClose();
-                onSelectReviewer?.(uid, handle);
-              }}
-            />
-
-            {/* Active Pattern Notices */}
-            {(liveNotices.length > 0 || Boolean(summary?.clusterStatus?.detected)) && (
-              <LiveIntegrityNoticesPanel
-                notices={liveNotices}
-                clusterStatus={summary?.clusterStatus}
-                onSelectBusiness={(bizId, bizName) => {
-                  onClose();
-                  onSelectBusiness?.(bizId, bizName);
-                }}
-                onSelectReviewer={(uid, handle) => {
-                  onClose();
-                  onSelectReviewer?.(uid, handle);
-                }}
-              />
-            )}
-
-            {/* Plain-English 5-Check Breakdown */}
-            <section className="space-y-2">
-              <h4 className="text-xs font-semibold text-zinc-400">Automated Checks</h4>
-              <div className="divide-y divide-white/[0.07] rounded-2xl border border-white/[0.08] bg-white/[0.02] px-4">
-                {[
-                  {
-                    code: "network_overlap",
-                    title: "Shared reviewer rings",
-                    detail: "Same accounts reviewing multiple unrelated businesses",
-                    triggered: networkOverlaps.length > 0,
-                  },
-                  {
-                    code: "rule_a_synchronized_activity",
-                    title: "Same-day rating surges",
-                    detail: "3+ matching 5★ or 1★ reviews within 24 hours",
-                    triggered: liveNotices.some(
-                      (n) => n.ruleCode === "rule_a_synchronized_activity"
-                    ),
-                  },
-                  {
-                    code: "rule_d_review_bomb",
-                    title: "Sudden 1★ attack",
-                    detail: "3+ new or distant accounts posting 1★ in 24 hours",
-                    triggered: liveNotices.some((n) => n.ruleCode === "rule_d_review_bomb"),
-                  },
-                  {
-                    code: "rule_d_reciprocal_trading",
-                    title: "Business-to-business swaps",
-                    detail: "Claimed businesses trading 5★ reviews with each other",
-                    triggered: liveNotices.some(
-                      (n) => n.ruleCode === "rule_d_reciprocal_trading"
-                    ),
-                  },
-                  {
-                    code: "rule_e_duplicate_caption",
-                    title: "Copy-paste reviews",
-                    detail: "Identical review captions across separate accounts",
-                    triggered: liveNotices.some(
-                      (n) => n.ruleCode === "rule_e_duplicate_caption"
-                    ),
-                  },
-                ].map((rule) => (
-                  <div
-                    key={rule.code}
-                    className="py-3 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-zinc-100 leading-snug">
-                        {rule.title}
-                      </div>
-                      <div className="text-xs text-zinc-400 leading-snug mt-0.5">
-                        {rule.detail}
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 inline-flex items-center gap-1.5 text-xs font-medium mt-0.5 ${
-                        rule.triggered ? "text-amber-300" : "text-[#E8C78A]"
-                      }`}
-                    >
-                      {rule.triggered ? (
-                        <>
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>Flagged</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Clear</span>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                ))}
               </div>
-            </section>
-          </div>
+
+              {/* Right Column: Fake Review Ring Check + Active Notices + 5 Automated Checks */}
+              <div
+                className={`${
+                  mobileTab === "checks" ? "block" : "hidden"
+                } md:block md:col-span-6 md:border-l md:border-white/[0.08] md:pl-6 space-y-5`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-white">Fake Review Protection</h3>
+                  {summary?.checkedAt && (
+                    <span className="text-xs text-zinc-500 tabular-nums">
+                      Updated{" "}
+                      {new Date(summary.checkedAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  )}
+                </div>
+
+                {/* Fake Review Ring Check */}
+                <CoReviewerNetworkOverlapCard
+                  report={summary?.coReviewerNetworkOverlap}
+                  contextLabel={summary?.businessName || businessName}
+                  mode="business"
+                  onSelectBusiness={(bizId, bizName) => {
+                    onClose();
+                    onSelectBusiness?.(bizId, bizName);
+                  }}
+                  onSelectReviewer={(uid, handle) => {
+                    onClose();
+                    onSelectReviewer?.(uid, handle);
+                  }}
+                />
+
+                {/* Active Pattern Notices */}
+                {(liveNotices.length > 0 || Boolean(summary?.clusterStatus?.detected)) && (
+                  <LiveIntegrityNoticesPanel
+                    notices={liveNotices}
+                    clusterStatus={summary?.clusterStatus}
+                    onSelectBusiness={(bizId, bizName) => {
+                      onClose();
+                      onSelectBusiness?.(bizId, bizName);
+                    }}
+                    onSelectReviewer={(uid, handle) => {
+                      onClose();
+                      onSelectReviewer?.(uid, handle);
+                    }}
+                  />
+                )}
+
+                {/* Plain-English 5-Check Breakdown */}
+                <section className="space-y-2">
+                  <h4 className="text-xs font-semibold text-zinc-400">Automated Checks</h4>
+                  <div className="divide-y divide-white/[0.07] rounded-2xl border border-white/[0.08] bg-white/[0.02] px-4">
+                    {[
+                      {
+                        code: "network_overlap",
+                        title: "Fake review rings",
+                        detail: "Same accounts reviewing unrelated businesses in the same period",
+                        triggered: networkOverlaps.length > 0,
+                      },
+                      {
+                        code: "rule_a_synchronized_activity",
+                        title: "Same-day rating surges",
+                        detail: "3+ matching 5★ or 1★ reviews posted within 24 hours",
+                        triggered: liveNotices.some(
+                          (n) => n.ruleCode === "rule_a_synchronized_activity"
+                        ),
+                      },
+                      {
+                        code: "rule_d_review_bomb",
+                        title: "Sudden 1★ attack",
+                        detail: "3+ new or distant accounts posting 1★ in 24 hours",
+                        triggered: liveNotices.some((n) => n.ruleCode === "rule_d_review_bomb"),
+                      },
+                      {
+                        code: "rule_d_reciprocal_trading",
+                        title: "Business-to-business swaps",
+                        detail: "Claimed businesses trading 5★ reviews with each other",
+                        triggered: liveNotices.some(
+                          (n) => n.ruleCode === "rule_d_reciprocal_trading"
+                        ),
+                      },
+                      {
+                        code: "rule_e_duplicate_caption",
+                        title: "Copy-paste reviews",
+                        detail: "Identical review text posted across separate accounts",
+                        triggered: liveNotices.some(
+                          (n) => n.ruleCode === "rule_e_duplicate_caption"
+                        ),
+                      },
+                    ].map((rule) => (
+                      <div
+                        key={rule.code}
+                        className="py-3 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-medium text-zinc-100 leading-snug">
+                            {rule.title}
+                          </div>
+                          <div className="text-xs text-zinc-400 leading-snug mt-0.5">
+                            {rule.detail}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 inline-flex items-center gap-1.5 text-xs font-medium mt-0.5 ${
+                            rule.triggered ? "text-amber-300" : "text-[#E8C78A]"
+                          }`}
+                        >
+                          {rule.triggered ? (
+                            <>
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              <span>Flagged</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Clear</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

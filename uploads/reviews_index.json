@@ -7,7 +7,7 @@
     "placeCategory": "Barber & Grooming",
     "category": "Barber & Grooming",
     "categoryType": "beauty",
-    "placeAddress": "Haarlemmerdijk 126-B, 1013 JJ Amsterdam, Netherlands",
+    "placeAddress": "Amsterdam, Netherlands",
     "placeCity": "Amsterdam",
     "placeCountry": "Netherlands",
     "placeWebsite": "https://www.koadamsterdam.com/",
@@ -158,13 +158,16 @@
     "placeEmail": "info@koadamsterdam.com",
     "bookmarksCount": 0,
     "sharesCount": 0,
-    "viewsCount": 13,
-    "views": 13,
+    "viewsCount": 18,
+    "views": 18,
     "isBookmarked": false,
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
+    "placeLatitude": 52.3676,
+    "placeLongitude": 4.9041,
+    "venueMode": "physical",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -178,7 +181,7 @@
     "placeCategory": "Healthcare & Medical",
     "category": "Healthcare & Medical",
     "categoryType": "services",
-    "placeAddress": "Westerstraat 176, 1015 MR Amsterdam",
+    "placeAddress": "Jordaan, Amsterdam, Netherlands",
     "placeCity": "Amsterdam",
     "placeCountry": "Netherlands",
     "placeWebsite": "https://tandartsjordaan.nl/en/",
@@ -285,8 +288,11 @@
     "likes": 3,
     "logoUrl": "/api/proxy-image?v=3&url=https%3A%2F%2Ftandartsjordaan.nl%2Fwp-content%2Fuploads%2F2022%2F01%2FLogo-Jordaan-liggend.svg",
     "placeEmail": "info@tandartsjordaan.nl",
-    "views": 10,
-    "viewsCount": 10,
+    "views": 14,
+    "viewsCount": 14,
+    "placeLatitude": 52.3745,
+    "placeLongitude": 4.8814,
+    "venueMode": "physical",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -415,6 +421,9 @@
     "placeEmail": "information@hoteljeannedarc.com",
     "views": 17,
     "viewsCount": 17,
+    "placeLatitude": 48.8566,
+    "placeLongitude": 2.3522,
+    "venueMode": "physical",
     "authorAvatar": "data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%20width%3D%22128%22%20height%3D%22128%22%3E%0A%20%20%20%20%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%2300897B%22%2F%3E%0A%20%20%20%20%3Ctext%20x%3D%2250%25%22%20y%3D%2254%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20fill%3D%22%23FFFFFF%22%20font-family%3D%22-apple-system%2C%20BlinkMacSystemFont%2C%20'Google%20Sans'%2C%20'Segoe%20UI'%2C%20Roboto%2C%20Helvetica%2C%20Arial%2C%20sans-serif%22%20font-weight%3D%22700%22%20font-size%3D%2264px%22%3E7%3C%2Ftext%3E%0A%20%20%3C%2Fsvg%3E",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
@@ -441,9 +450,9 @@
     "placeId": "ikea.com",
     "placeName": "IKEA",
     "placeCategory": "Home & Furniture Retail",
-    "placeAddress": "Olof Palmestraat 1, 2616 LN Delft",
-    "placeCity": "Delft",
-    "placeCountry": "NL",
+    "placeAddress": "",
+    "placeCity": "",
+    "placeCountry": "",
     "placePhone": "",
     "placeEmail": "",
     "placeRating": 4,
@@ -516,6 +525,7 @@
     "reviewCount": 1,
     "totalReviews": 1,
     "categoryType": "shopping",
+    "venueMode": "online",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -570,8 +580,8 @@
     "bookmarksCount": 0,
     "isBookmarked": false,
     "repostsCount": 0,
-    "views": 16,
-    "viewsCount": 16,
+    "views": 17,
+    "viewsCount": 17,
     "sharesCount": 0,
     "tags": [
       "Verified Business"
@@ -703,6 +713,7 @@
     "reviewCount": 1,
     "totalReviews": 1,
     "categoryType": "beauty",
+    "venueMode": "online",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -723,7 +734,7 @@
     "placeCategory": "Consumer Electronics",
     "placeAddress": "Gent",
     "placeCity": "",
-    "placeCountry": "Netherlands",
+    "placeCountry": "",
     "placePhone": "",
     "placeEmail": "",
     "placeRating": 3,
@@ -796,6 +807,7 @@
     "reviewCount": 1,
     "totalReviews": 1,
     "categoryType": "products",
+    "venueMode": "online",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -1099,7 +1111,7 @@
     "placeId": "healis.be",
     "placeName": "Healis",
     "placeCategory": "Pharmacy & Healthcare",
-    "placeAddress": "Winkelom 83B/1",
+    "placeAddress": "Geel, Belgium",
     "placeCity": "Geel",
     "placeCountry": "Belgium",
     "placeRating": 5,
@@ -1133,8 +1145,8 @@
     "bookmarksCount": 2,
     "sharesCount": 1,
     "commentsCount": 2,
-    "views": 510,
-    "viewsCount": 510,
+    "views": 511,
+    "viewsCount": 511,
     "tags": [
       "Vitamin D3 Drops & Consultation",
       "Pharmacy & Healthcare",
@@ -1203,7 +1215,10 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "services"
+    "categoryType": "services",
+    "placeLatitude": 51.1656,
+    "placeLongitude": 4.9892,
+    "venueMode": "physical"
   },
   {
     "id": "rev_lerner_21",
@@ -1361,8 +1376,8 @@
     "bookmarksCount": 5,
     "sharesCount": 4,
     "commentsCount": 3,
-    "views": 1245,
-    "viewsCount": 1245,
+    "views": 1250,
+    "viewsCount": 1250,
     "tags": [
       "Tailored Trench Coat",
       "Fashion & Apparel",
@@ -1449,7 +1464,8 @@
     "isLiked": false,
     "reviewsCount": 1,
     "reviewCount": 1,
-    "totalReviews": 1
+    "totalReviews": 1,
+    "categoryType": "shopping"
   },
   {
     "id": "rev_sephora_cosmetics_15",
@@ -1467,8 +1483,8 @@
     "placeName": "Sephora",
     "placeCategory": "Beauty & Cosmetics",
     "placeAddress": "",
-    "placeCity": "Tokyo",
-    "placeCountry": "Japan",
+    "placeCity": "",
+    "placeCountry": "",
     "placeRating": 5,
     "placeWebsite": "https://sephora.com",
     "authorName": "Aiko Tanaka",
@@ -1592,7 +1608,8 @@
     "reviewsCount": 2,
     "reviewCount": 2,
     "totalReviews": 2,
-    "categoryType": "beauty"
+    "categoryType": "beauty",
+    "venueMode": "online"
   },
   {
     "id": "rev_makicafe_32",
@@ -1764,8 +1781,8 @@
     "bookmarksCount": 4,
     "sharesCount": 3,
     "commentsCount": 3,
-    "views": 2050,
-    "viewsCount": 2050,
+    "views": 2051,
+    "viewsCount": 2051,
     "tags": [
       "Flipper Zero Multi-Tool",
       "Tech & Gadgets",
@@ -1857,7 +1874,8 @@
     "reviewCount": 1,
     "totalReviews": 1,
     "categoryType": "tech",
-    "venueMode": "online"
+    "venueMode": "online",
+    "placeEmail": "business@flipper.net"
   },
   {
     "id": "rev_w3_nike_45",
@@ -1909,8 +1927,8 @@
     "bookmarksCount": 0,
     "sharesCount": 2,
     "commentsCount": 0,
-    "views": 794,
-    "viewsCount": 794,
+    "views": 796,
+    "viewsCount": 796,
     "tags": [
       "Mesh Running Sneakers",
       "Sportswear & Footwear",
@@ -2061,8 +2079,8 @@
     "placeName": "Dunkin' Donuts",
     "placeCategory": "Coffee & Bakery",
     "placeAddress": "",
-    "placeCity": "Boston, MA",
-    "placeCountry": "United States",
+    "placeCity": "",
+    "placeCountry": "",
     "placeRating": 5,
     "placeWebsite": "https://dunkindonuts.com",
     "authorName": "Olivia Bennett",
@@ -2164,7 +2182,8 @@
     "reviewsCount": 2,
     "reviewCount": 2,
     "totalReviews": 2,
-    "categoryType": "restaurants"
+    "categoryType": "restaurants",
+    "venueMode": "online"
   },
   {
     "id": "rev_refalo_22",
@@ -2407,7 +2426,7 @@
     "placeId": "upperview-regalia.com",
     "placeName": "Upper View Regalia Hotel",
     "placeCategory": "Hotel & Hospitality",
-    "placeAddress": "",
+    "placeAddress": "Kuala Lumpur, Malaysia",
     "placeCity": "Kuala Lumpur",
     "placeCountry": "Malaysia",
     "placeRating": 4,
@@ -2533,7 +2552,10 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "hotels"
+    "categoryType": "hotels",
+    "placeLatitude": 3.1642,
+    "placeLongitude": 101.6929,
+    "venueMode": "physical"
   },
   {
     "id": "rev_hotel_julien_27",
@@ -2550,7 +2572,7 @@
     "placeId": "hotel-julien.com",
     "placeName": "Hotel Julien",
     "placeCategory": "Spa & Wellness",
-    "placeAddress": "",
+    "placeAddress": "Korte Nieuwstraat 24, Antwerp, Belgium",
     "placeCity": "Antwerp",
     "placeCountry": "Belgium",
     "placeRating": 5,
@@ -2584,8 +2606,8 @@
     "bookmarksCount": 4,
     "sharesCount": 3,
     "commentsCount": 3,
-    "views": 960,
-    "viewsCount": 960,
+    "views": 961,
+    "viewsCount": 961,
     "tags": [
       "Courtyard Morning Espresso",
       "Spa & Wellness",
@@ -2676,7 +2698,10 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "hotels"
+    "categoryType": "hotels",
+    "placeLatitude": 51.2194,
+    "placeLongitude": 4.4025,
+    "venueMode": "physical"
   },
   {
     "id": "rev_apple_tech_03",
@@ -2694,7 +2719,7 @@
     "placeName": "Apple",
     "placeCategory": "Consumer Electronics & Tech",
     "placeAddress": "One Apple Park Way",
-    "placeCity": "San Francisco, CA",
+    "placeCity": "Cupertino, CA",
     "placeCountry": "United States",
     "placeRating": 5,
     "placeWebsite": "https://apple.com",
@@ -2727,8 +2752,8 @@
     "bookmarksCount": 4,
     "sharesCount": 3,
     "commentsCount": 2,
-    "views": 2450,
-    "viewsCount": 2450,
+    "views": 2451,
+    "viewsCount": 2451,
     "tags": [
       "MacBook Air & Ecosystem Setup",
       "Consumer Electronics & Tech",
@@ -2801,7 +2826,8 @@
     "reviewsCount": 3,
     "reviewCount": 3,
     "totalReviews": 3,
-    "categoryType": "tech"
+    "categoryType": "tech",
+    "venueMode": "online"
   },
   {
     "id": "rev_soluxecleaning_38",
@@ -3064,7 +3090,7 @@
     "placeId": "autowerkplaatsbrugge.be",
     "placeName": "Auto Werkplaats Brugge",
     "placeCategory": "Auto Repair & Garage",
-    "placeAddress": "Maalsesteenweg 359A",
+    "placeAddress": "St-Kruis, Bruges, Belgium",
     "placeCity": "Bruges",
     "placeCountry": "Belgium",
     "placeRating": 5,
@@ -3168,7 +3194,10 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "auto"
+    "categoryType": "auto",
+    "placeLatitude": 51.2093,
+    "placeLongitude": 3.2247,
+    "venueMode": "physical"
   },
   {
     "id": "rev_nevada_legal_23",
@@ -3390,8 +3419,8 @@
     "placeName": "Jollibee",
     "placeCategory": "Fast Food Restaurant",
     "placeAddress": "",
-    "placeCity": "Manila",
-    "placeCountry": "Philippines",
+    "placeCity": "",
+    "placeCountry": "",
     "placeRating": 5,
     "placeWebsite": "https://jollibee.com.ph",
     "authorName": "U/FCC8RS",
@@ -3492,7 +3521,8 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "restaurants"
+    "categoryType": "restaurants",
+    "venueMode": "online"
   },
   {
     "id": "rev_benchdepot_37",
@@ -4062,7 +4092,9 @@
     "reviewCount": 1,
     "totalReviews": 1,
     "categoryType": "restaurants",
-    "venueMode": "physical"
+    "venueMode": "physical",
+    "placeLatitude": 51.5074,
+    "placeLongitude": -0.1278
   },
   {
     "id": "rev_celler_35",
@@ -5533,8 +5565,8 @@
     "bookmarksCount": 0,
     "sharesCount": 0,
     "commentsCount": 0,
-    "views": 466,
-    "viewsCount": 466,
+    "views": 467,
+    "viewsCount": 467,
     "tags": [
       "Serum Restock Haul",
       "Beauty & Cosmetics",
@@ -5582,8 +5614,8 @@
     "placeName": "Calvin Klein® USA",
     "placeCategory": "Apparel & Fashion",
     "placeAddress": "",
-    "placeCity": "São Paulo",
-    "placeCountry": "Brazil",
+    "placeCity": "",
+    "placeCountry": "",
     "placeRating": 5,
     "placeWebsite": "https://calvinklein.com",
     "authorName": "U/J4DCGH",
@@ -5685,7 +5717,8 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "shopping"
+    "categoryType": "shopping",
+    "venueMode": "online"
   },
   {
     "id": "rev_w3_uniqlo_42",
@@ -6050,6 +6083,7 @@
     "reviewCount": 2,
     "totalReviews": 2,
     "categoryType": "shopping",
+    "venueMode": "online",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -6564,7 +6598,7 @@
     "placeId": "booksandbeans.co.uk",
     "placeName": "Books And Beans",
     "placeCategory": "Cafe & Bookstore",
-    "placeAddress": "",
+    "placeAddress": "Edinburgh, United Kingdom",
     "placeCity": "Edinburgh",
     "placeCountry": "United Kingdom",
     "placeRating": 5,
@@ -6668,7 +6702,10 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "restaurants"
+    "categoryType": "restaurants",
+    "placeLatitude": 55.9533,
+    "placeLongitude": -3.1883,
+    "venueMode": "physical"
   },
   {
     "id": "rev_w3_doordash_43",
@@ -6830,6 +6867,7 @@
     "reviewCount": 2,
     "totalReviews": 2,
     "categoryType": "restaurants",
+    "venueMode": "online",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",
@@ -6850,7 +6888,7 @@
     "placeId": "multipharma.be",
     "placeName": "Multipharma",
     "placeCategory": "Pharmacy & Healthcare",
-    "placeAddress": "Rue du Marché aux Poulets 37",
+    "placeAddress": "Brussels, Belgium",
     "placeCity": "Brussels",
     "placeCountry": "Belgium",
     "placeRating": 5,
@@ -6936,7 +6974,10 @@
     "reviewsCount": 1,
     "reviewCount": 1,
     "totalReviews": 1,
-    "categoryType": "services"
+    "categoryType": "services",
+    "placeLatitude": 50.8503,
+    "placeLongitude": 4.3517,
+    "venueMode": "physical"
   },
   {
     "id": "rev_w3_mcdonalds_49",
@@ -7097,6 +7138,7 @@
     "reviewCount": 2,
     "totalReviews": 2,
     "categoryType": "restaurants",
+    "venueMode": "online",
     "integrityStatus": "standard",
     "integrityRiskScore": 0,
     "integrity_status": "standard",

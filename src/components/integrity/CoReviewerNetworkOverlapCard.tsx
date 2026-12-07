@@ -1,6 +1,5 @@
 import React from "react";
 import {
-  Network,
   ShieldCheck,
   AlertTriangle,
   Building2,
@@ -9,12 +8,14 @@ import {
   User,
   Globe2,
   Layers,
+  Users,
 } from "lucide-react";
 import type { CoReviewerNetworkOverlapReport } from "../../types/integrity";
 
 interface CoReviewerNetworkOverlapCardProps {
   report?: CoReviewerNetworkOverlapReport | null;
   contextLabel?: string;
+  mode?: "business" | "reviewer";
   onSelectBusiness?: (businessId: string, businessName?: string) => void;
   onSelectReviewer?: (userId: string, handle: string) => void;
 }
@@ -44,13 +45,15 @@ function formatCompactCellTime(iso?: string): string {
 }
 
 /**
- * Shared Reviewers Across Businesses card & interactive multi-business overlap matrix.
- * Clean state uses refined Obsidian & Champagne Gold (#E8C78A); flagged clusters highlight
- * clearly in amber/red with clickable businesses and reviewer handles.
+ * Everyday plain-English Fake Review Ring Check (inspired by Fake Review Watch).
+ * Clearly explains what a coordinated review ring is, confirms when none exists,
+ * and shows the full interactive Reviewer × Business Matrix whenever shared accounts
+ * review multiple businesses across cities or countries in the same period.
  */
 export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCardProps> = ({
   report,
   contextLabel,
+  mode = "business",
   onSelectBusiness,
   onSelectReviewer,
 }) => {
@@ -65,19 +68,20 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
     return (
       <div className="rounded-2xl border border-white/[0.09] bg-white/[0.025] p-4 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[13.5px] font-semibold text-white">
-            <Network className="w-4 h-4 text-[#E8C78A] shrink-0" />
-            <span>Shared Reviewers Across Businesses</span>
+          <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <Users className="w-4 h-4 text-[#E8C78A] shrink-0" />
+            <span>Fake Review Ring Check</span>
           </div>
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#E8C78A] shrink-0">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E8C78A] shrink-0">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>Clear</span>
+            <span>No ring found</span>
           </span>
         </div>
 
         <p className="text-[13px] text-zinc-300 leading-relaxed">
-          No shared reviewer groups found across other businesses
-          {contextLabel ? ` for ${contextLabel}` : ""}.
+          {mode === "reviewer"
+            ? `Checks if ${contextLabel || "this reviewer"} appears in a group of accounts reviewing the same unrelated businesses around the same time. No coordinated group was found.`
+            : `Checks if the same group of accounts reviewed ${contextLabel || "this business"} and other unrelated businesses around the same time. No coordinated group was found.`}
         </p>
       </div>
     );
@@ -94,7 +98,7 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
       {/* Card Header */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div
-          className={`flex items-center gap-2 text-[13.5px] font-semibold ${
+          className={`flex items-center gap-2 text-sm font-semibold ${
             hasHighSeverity ? "text-red-200" : "text-amber-200"
           }`}
         >
@@ -103,21 +107,26 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
               hasHighSeverity ? "text-red-400" : "text-amber-400"
             }`}
           />
-          <span>Shared Reviewers Across Businesses</span>
+          <span>Possible Fake Review Ring</span>
         </div>
         <span
           className={`inline-flex items-center gap-1.5 text-xs font-medium tabular-nums ${
             hasHighSeverity ? "text-red-200" : "text-amber-200"
           }`}
         >
-          <Network className="w-3.5 h-3.5 shrink-0" />
+          <Users className="w-3.5 h-3.5 shrink-0" />
           <span>
             {matrix
-              ? `${matrix.reviewers.length} accounts · ${matrix.businesses.length} businesses`
-              : `${overlaps.length} ${overlaps.length === 1 ? "shared overlap" : "shared overlaps"}`}
+              ? `${matrix.reviewers.length} same accounts · ${matrix.businesses.length} businesses`
+              : `${overlaps.length} shared ${overlaps.length === 1 ? "business" : "businesses"}`}
           </span>
         </span>
       </div>
+
+      <p className="text-[13px] text-zinc-200 leading-relaxed">
+        The same accounts appear together reviewing multiple businesses in the same time period.
+        Tap any business or reviewer below to inspect the exact reviews and dates.
+      </p>
 
       {/* Connected Multi-Business Overlap Matrix (Reviewer × Business Footprint Grid) */}
       {matrix && matrix.businesses.length >= 2 && matrix.reviewers.length >= 2 && (
@@ -125,7 +134,7 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
           {/* Footprint Metrics Summary */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-200 font-medium tabular-nums">
-              <span>{matrix.reviewers.length} shared reviewers</span>
+              <span>{matrix.reviewers.length} shared accounts</span>
               <span className="text-zinc-600">·</span>
               <span>{matrix.businesses.length} businesses</span>
               {matrix.distinctCitiesCount > 0 && (
@@ -155,7 +164,7 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
               {matrix.isMultiLocation && (
                 <span className="inline-flex items-center gap-1 font-medium text-red-300">
                   <Globe2 className="w-3 h-3 shrink-0" />
-                  <span>Multi-location</span>
+                  <span>Different locations</span>
                 </span>
               )}
               {matrix.isMultiIndustry && (
@@ -172,12 +181,12 @@ export const CoReviewerNetworkOverlapCard: React.FC<CoReviewerNetworkOverlapCard
           </div>
 
           {/* Horizontal-Scroll Reviewer × Business Matrix */}
-          <div className="overflow-x-auto -mx-1 px-1 pb-1 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+          <div className="overflow-x-auto -mx-1 px-1 pb-1">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-white/[0.08]">
                   <th className="sticky left-0 z-10 bg-zinc-950/95 py-2.5 pr-3 font-semibold text-zinc-400 text-[11px] min-w-[120px]">
-                    Reviewer
+                    Account
                   </th>
                   {matrix.businesses.map((biz) => (
                     <th

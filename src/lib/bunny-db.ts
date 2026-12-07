@@ -435,6 +435,8 @@ const CCTLD_EXPECTED_COUNTRY: Array<[string, string]> = [
 ];
 
 interface VerifiedVenuePatch {
+  name?: string;
+  category?: string;
   city: string;
   country: string;
   address?: string;
@@ -444,16 +446,24 @@ interface VerifiedVenuePatch {
 }
 
 const VERIFIED_VENUE_PATCHES: Record<string, VerifiedVenuePatch> = {
+  "koadamsterdam.com": { name: "KOAD Amsterdam", category: "Barber & Grooming", city: "Amsterdam", country: "Netherlands", address: "Amsterdam, Netherlands", latitude: 52.3676, longitude: 4.9041, entityType: "physical_place" },
+  "tandartsjordaan.nl": { name: "Tandarts Jordaan", category: "Dental & Healthcare", city: "Amsterdam", country: "Netherlands", address: "Jordaan, Amsterdam, Netherlands", latitude: 52.3745, longitude: 4.8814, entityType: "physical_place" },
+  "hoteljeannedarc.com": { name: "Hotel Jeanne D’Arc", category: "Hotel & Hospitality", city: "Paris", country: "France", address: "3 Rue de Jarente, 75004 Paris, France", latitude: 48.8566, longitude: 2.3522, entityType: "physical_place" },
+  "booksandbeans.co.uk": { city: "Edinburgh", country: "United Kingdom", address: "Edinburgh, United Kingdom", latitude: 55.9533, longitude: -3.1883, entityType: "physical_place" },
+  "multipharma.be": { city: "Brussels", country: "Belgium", address: "Brussels, Belgium", latitude: 50.8503, longitude: 4.3517, entityType: "physical_place" },
+  "autowerkplaatsbrugge.be": { city: "Bruges", country: "Belgium", address: "St-Kruis, Bruges, Belgium", latitude: 51.2093, longitude: 3.2247, entityType: "physical_place" },
+  "healis.be": { city: "Geel", country: "Belgium", address: "Geel, Belgium", latitude: 51.1656, longitude: 4.9892, entityType: "physical_place" },
+  "hotel-julien.com": { city: "Antwerp", country: "Belgium", address: "Korte Nieuwstraat 24, Antwerp, Belgium", latitude: 51.2194, longitude: 4.4025, entityType: "physical_place" },
   "izci.be": { city: "Ghent", country: "Belgium", address: "Ghent, Belgium", latitude: 51.0543, longitude: 3.7174, entityType: "physical_place" },
   "lernerandrowe.com": { city: "Phoenix, AZ", country: "United States", address: "2701 E Camelback Rd #140", latitude: 33.5092, longitude: -112.0238, entityType: "physical_place" },
   "pintoartmuseum.ph": { city: "Antipolo", country: "Philippines", address: "Antipolo, Philippines", latitude: 14.5829, longitude: 121.1636, entityType: "physical_place" },
   "cellercanroca.com": { city: "Girona", country: "Spain", address: "Carrer de Can Sunyer 48, Girona", latitude: 41.9933, longitude: 2.8077, entityType: "physical_place" },
   "refalo.legal": { city: "Valletta", country: "Malta", address: "Valletta, Malta", latitude: 35.8989, longitude: 14.5146, entityType: "physical_place" },
   "makicafe.com": { city: "Rockville, MD", country: "United States", latitude: 39.0757918, longitude: -77.1528, entityType: "physical_place" },
-  "benchdepot.com": { city: "San Diego, CA", country: "United States", latitude: null, longitude: null, entityType: "physical_place" },
-  "bclaw.au": { city: "Adelaide", country: "Australia", latitude: null, longitude: null, entityType: "physical_place" },
-  "upperview-regalia.com": { city: "Kuala Lumpur", country: "Malaysia", latitude: null, longitude: null, entityType: "physical_place" },
-  "brightandbeautifulhome.com": { city: "Leeds", country: "United Kingdom", latitude: null, longitude: null, entityType: "physical_place" },
+  "benchdepot.com": { city: "San Diego, CA", country: "United States", latitude: 32.7157, longitude: -117.1611, entityType: "physical_place" },
+  "bclaw.au": { city: "Adelaide", country: "Australia", latitude: -34.9285, longitude: 138.6007, entityType: "physical_place" },
+  "upperview-regalia.com": { city: "Kuala Lumpur", country: "Malaysia", address: "Kuala Lumpur, Malaysia", latitude: 3.1642, longitude: 101.6929, entityType: "physical_place" },
+  "brightandbeautifulhome.com": { city: "Leeds", country: "United Kingdom", latitude: 53.8008, longitude: -1.5491, entityType: "physical_place" },
   "mercadolibre.com.mx": { city: "Mexico City", country: "Mexico", address: "", latitude: null, longitude: null, entityType: "online_service" },
   "philips.nl": { city: "Amsterdam", country: "Netherlands", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "praktijk-nexus.nl": { city: "", country: "Netherlands", address: "", latitude: null, longitude: null },
@@ -473,7 +483,7 @@ const VERIFIED_VENUE_PATCHES: Record<string, VerifiedVenuePatch> = {
   "jollibee.com.ph": { city: "", country: "Philippines", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "hilton.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "fourseasons.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
-  "7-eleven.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "7-eleven.com": { name: "7-Eleven", city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "havanna.com": { city: "", country: "Argentina", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "bk.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "nivea.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
@@ -481,6 +491,7 @@ const VERIFIED_VENUE_PATCHES: Record<string, VerifiedVenuePatch> = {
   "adidas.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "uniqlo.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "calvinklein.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
+  "ikea.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "dominos.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "jetblue.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
   "aa.com": { city: "", country: "", address: "", latitude: null, longitude: null, entityType: "global_brand" },
@@ -550,7 +561,7 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
 
   try {
     const placesRs = await localClient.execute(
-      "SELECT id, name, address, city, country, latitude, longitude, brandDomain, website, entity_type, data FROM places"
+      "SELECT id, name, category, address, city, country, latitude, longitude, brandDomain, website, entity_type, data FROM places"
     );
     const updateStmts: InStatement[] = [];
     let repairedPlaces = 0;
@@ -559,7 +570,8 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
       const id = String(row.id || "").trim();
       if (!id) continue;
       const lowerId = id.toLowerCase();
-      const name = String(row.name || "");
+      let name = String(row.name || "");
+      let category = String(row.category || "");
       let city = String(row.city || "").trim();
       let country = String(row.country || "").trim();
       let address = String(row.address || "").trim();
@@ -576,6 +588,8 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
 
       const patch = VERIFIED_VENUE_PATCHES[lowerId];
       if (patch) {
+        if (patch.name !== undefined && name !== patch.name) { name = patch.name; changed = true; }
+        if (patch.category !== undefined && category !== patch.category) { category = patch.category; changed = true; }
         if (city !== patch.city) { city = patch.city; changed = true; }
         if (country !== patch.country) { country = patch.country; changed = true; }
         if (patch.address !== undefined && address !== patch.address) { address = patch.address; changed = true; }
@@ -665,8 +679,10 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
           changed ||
           (dLat !== lat && !(dLat == null && lat == null)) ||
           (dLng !== lng && !(dLng == null && lng == null)) ||
-          (patch && (parsedData.city !== city || parsedData.country !== country))
+          (patch && (parsedData.city !== city || parsedData.country !== country || (patch.name && parsedData.name !== name) || (patch.category && parsedData.category !== category)))
         ) {
+          if (patch?.name) parsedData.name = name;
+          if (patch?.category) parsedData.category = category;
           parsedData.city = city;
           parsedData.country = country;
           if (patch?.address !== undefined) parsedData.address = address;
@@ -690,9 +706,11 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
         repairedPlaces++;
         updateStmts.push({
           sql: `UPDATE places
-                SET city = ?, country = ?, address = ?, latitude = ?, longitude = ?, entity_type = ?, data = COALESCE(?, data), updatedAt = CURRENT_TIMESTAMP
+                SET name = ?, category = ?, city = ?, country = ?, address = ?, latitude = ?, longitude = ?, entity_type = ?, data = COALESCE(?, data), updatedAt = CURRENT_TIMESTAMP
                 WHERE id = ?`,
           args: [
+            name,
+            category,
             city,
             country,
             address,
@@ -750,13 +768,15 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
       },
       {
         id: "rev-1795199910165-bclso",
+        venueMode: "online",
         placeCity: "",
-        placeCountry: "Netherlands",
+        placeCountry: "",
         placeLatitude: null,
         placeLongitude: null,
       },
       {
         id: "rev_w3_dominos_48",
+        venueMode: "online",
         placeCity: "",
         placeCountry: "",
         placeLatitude: null,
@@ -764,6 +784,7 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
       },
       {
         id: "rev-1795199994360-b06g7",
+        venueMode: "online",
         placeCity: "",
         placeCountry: "",
         placeLatitude: null,
@@ -887,6 +908,7 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
       },
       {
         id: "rev_w3_dunkin_47",
+        venueMode: "online",
         placeCity: "",
         placeCountry: "",
         placeLatitude: null,
@@ -894,8 +916,18 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
       },
       {
         id: "rev_w3_seveneleven_53",
+        venueMode: "online",
         placeCity: "",
         placeCountry: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_seveneleven_16",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
         placeLatitude: null,
         placeLongitude: null,
       },
@@ -922,6 +954,141 @@ export async function auditAndRepairBunnyDbLocations(localClient: Client, remote
         venueMode: "physical",
         placeCity: "London",
         placeCountry: "United Kingdom",
+        placeLatitude: 51.5074,
+        placeLongitude: -0.1278,
+      },
+      {
+        id: "rev-1795611015706-r9v1w",
+        venueMode: "physical",
+        placeCity: "Amsterdam",
+        placeCountry: "Netherlands",
+        placeAddress: "Amsterdam, Netherlands",
+        placeLatitude: 52.3676,
+        placeLongitude: 4.9041,
+      },
+      {
+        id: "rev-1795610796173-dzval",
+        venueMode: "physical",
+        placeCity: "Amsterdam",
+        placeCountry: "Netherlands",
+        placeAddress: "Jordaan, Amsterdam, Netherlands",
+        placeLatitude: 52.3745,
+        placeLongitude: 4.8814,
+      },
+      {
+        id: "rev-1795609669084-wqssm",
+        venueMode: "physical",
+        placeCity: "Paris",
+        placeCountry: "France",
+        placeAddress: "3 Rue de Jarente, 75004 Paris, France",
+        placeLatitude: 48.8566,
+        placeLongitude: 2.3522,
+      },
+      {
+        id: "rev_calvin_klein_09",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_propercoffee_bakery_13",
+        venueMode: "physical",
+        placeCity: "Edinburgh",
+        placeCountry: "United Kingdom",
+        placeAddress: "Edinburgh, United Kingdom",
+        placeLatitude: 55.9533,
+        placeLongitude: -3.1883,
+      },
+      {
+        id: "rev_multipharma_14",
+        venueMode: "physical",
+        placeCity: "Brussels",
+        placeCountry: "Belgium",
+        placeAddress: "Brussels, Belgium",
+        placeLatitude: 50.8503,
+        placeLongitude: 4.3517,
+      },
+      {
+        id: "rev_autowerkplaats_17",
+        venueMode: "physical",
+        placeCity: "Bruges",
+        placeCountry: "Belgium",
+        placeAddress: "St-Kruis, Bruges, Belgium",
+        placeLatitude: 51.2093,
+        placeLongitude: 3.2247,
+      },
+      {
+        id: "rev_healis_25",
+        venueMode: "physical",
+        placeCity: "Geel",
+        placeCountry: "Belgium",
+        placeAddress: "Geel, Belgium",
+        placeLatitude: 51.1656,
+        placeLongitude: 4.9892,
+      },
+      {
+        id: "rev_hotel_julien_27",
+        venueMode: "physical",
+        placeCity: "Antwerp",
+        placeCountry: "Belgium",
+        placeAddress: "Korte Nieuwstraat 24, Antwerp, Belgium",
+        placeLatitude: 51.2194,
+        placeLongitude: 4.4025,
+      },
+      {
+        id: "rev_regalia_30",
+        venueMode: "physical",
+        placeCity: "Kuala Lumpur",
+        placeCountry: "Malaysia",
+        placeAddress: "Kuala Lumpur, Malaysia",
+        placeLatitude: 3.1642,
+        placeLongitude: 101.6929,
+      },
+      {
+        id: "rev_dunkin_coffee_02",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_apple_tech_03",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_jollibee_food_04",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev_sephora_cosmetics_15",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
+        placeLatitude: null,
+        placeLongitude: null,
+      },
+      {
+        id: "rev-1795257208775-29i2v",
+        venueMode: "online",
+        placeCity: "",
+        placeCountry: "",
+        placeAddress: "",
         placeLatitude: null,
         placeLongitude: null,
       },
